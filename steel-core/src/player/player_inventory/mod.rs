@@ -1,11 +1,12 @@
 //! Player inventory management.
 
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use smallvec::SmallVec;
 use text_components::TextComponent;
 
 use crate::{
+    block_entity::BlockEntity,
     inventory::{lock::ContainerId, menu::Menu},
     player::Player,
     world::World,
@@ -135,6 +136,7 @@ type MenuFactory = Box<dyn for<'a> FnOnce(MenuOpenContext<'a>) -> Menu + Send + 
 struct PendingMenuOpen {
     title: TextComponent,
     create: MenuFactory,
+    ender_chest: Option<Weak<dyn BlockEntity>>,
 }
 
 struct PreparedMenu {

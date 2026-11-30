@@ -7,14 +7,12 @@ use steel_registry::blocks::BlockRef;
 use steel_registry::blocks::block_state_ext::BlockStateExt;
 use steel_registry::blocks::properties::BlockStateProperties;
 use steel_registry::{vanilla_block_entity_types, vanilla_custom_stats};
-use steel_utils::{BlockPos, BlockStateId, translations};
-use text_components::TextComponent;
+use steel_utils::{BlockPos, BlockStateId, Downcast as _};
 
 use crate::behavior::InventoryAccess;
 use crate::behavior::block::{BlockBehavior, BlockEntityCreation};
 use crate::behavior::context::{BlockHitResult, BlockPlaceContext, InteractionResult};
-use crate::block_entity::BLOCK_ENTITIES;
-use crate::inventory::menu::kinds::ender_chest;
+use crate::block_entity::{BLOCK_ENTITIES, entities::EnderChestBlockEntity};
 use crate::player::Player;
 use crate::world::{World, is_redstone_conductor};
 
@@ -68,23 +66,37 @@ impl BlockBehavior for EnderChestBlock {
             return InteractionResult::Success;
         }
 
-        let inventory = Arc::clone(&player.inventory);
-        let container = Arc::clone(&player.ender_chest_inventory);
-        let chest = Arc::downgrade(&block_entity);
-        player.open_menu(
-            TextComponent::translated(translations::CONTAINER_ENDERCHEST.msg()),
-            move |context| {
-                // open only after active chest has closed, since
-                // closing an ender chest menu clears the active chest.
-                container.lock().set_active_chest(chest);
-                ender_chest(inventory, context.container_id, container)
-            },
-        );
+        player.open_ender_chest_menu(&block_entity);
 
         player.award_custom_stat(&vanilla_custom_stats::OPEN_ENDERCHEST);
         // TODO: Anger nearby piglins
 
         InteractionResult::Success
+    }
+
+    fn tick(&self, _state: BlockStateId, world: &Arc<World>, pos: BlockPos) {
+        if let Some(entity) = world.get_block_entity(pos)
+            && let Some(chest) = entity.downcast_ref::<EnderChestBlockEntity>()
+        {
+            chest.recheck_open();
+        }
+    }
+
+    fn requires_block_event_neighborhood(&self) -> bool {
+        false
+    }
+
+    fn trigger_event(
+        &self,
+        _state: BlockStateId,
+        world: &Arc<World>,
+        pos: BlockPos,
+        param_a: i32,
+        param_b: i32,
+    ) -> bool {
+        world
+            .get_block_entity(pos)
+            .is_some_and(|entity| entity.trigger_event(param_a, param_b))
     }
 
     fn new_block_entity(

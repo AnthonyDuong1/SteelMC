@@ -1,6 +1,7 @@
 use std::{f32::consts::TAU, mem, sync::Arc};
 
 use crate::{
+    block_entity::SharedBlockEntity,
     entity::{ContainerUser, Entity, LivingEntity as _, RemovalReason, entities::ItemEntity},
     inventory::{
         click::Click,
@@ -8,7 +9,7 @@ use crate::{
         lock::{ContainerId, ContainerLockGuard},
         menu::{
             Menu,
-            kinds::{INVENTORY_MENU_CONTAINER_ID, InventoryKind},
+            kinds::{INVENTORY_MENU_CONTAINER_ID, InventoryKind, ender_chest},
         },
         slots::CraftingHandler,
     },
@@ -549,13 +550,36 @@ impl Player {
         title: impl Into<TextComponent>,
         create: impl for<'a> FnOnce(MenuOpenContext<'a>) -> Menu + Send + 'static,
     ) {
+        self.request_menu_open(PendingMenuOpen {
+            title: title.into(),
+            create: Box::new(create),
+            ender_chest: None,
+        });
+    }
+
+    pub(crate) fn open_ender_chest_menu(&self, chest: &SharedBlockEntity) {
+        self.request_menu_open(PendingMenuOpen {
+            title: TextComponent::translated(translations::CONTAINER_ENDERCHEST.msg()),
+            create: Box::new(|context| {
+                ender_chest(
+                    Arc::clone(&context.player.inventory),
+                    context.container_id,
+                    Arc::clone(&context.player.ender_chest_inventory),
+                )
+            }),
+            ender_chest: Some(Arc::downgrade(chest)),
+        });
+    }
+
+    fn request_menu_open(&self, pending: PendingMenuOpen) {
         if !self.begin_menu_open_operation() {
             return;
         }
-        self.open_menu_inner(PendingMenuOpen {
-            title: title.into(),
-            create: Box::new(create),
-        });
+        if pending.ender_chest.is_some() {
+            self.execute_menu_open(pending);
+        } else {
+            self.open_menu_inner(pending);
+        }
         self.finish_menu_open_operation();
     }
 
@@ -591,7 +615,17 @@ impl Player {
             }
         }
 
-        let PendingMenuOpen { title, create } = pending;
+        let PendingMenuOpen {
+            title,
+            create,
+            ender_chest,
+        } = pending;
+        if let Some(chest) = ender_chest {
+            // Vanilla assigns the target before closing the previous menu, so an
+            // ender chest menu being replaced can stop and clear the new target.
+            self.ender_chest_inventory.lock().set_active_chest(chest);
+            self.do_close_container();
+        }
         let container_id = self.next_container_counter();
         let world = self.get_world();
         let menu = create(MenuOpenContext {

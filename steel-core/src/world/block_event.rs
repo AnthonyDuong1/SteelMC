@@ -14,6 +14,7 @@ use steel_utils::{BlockPos, ChunkPos};
 
 use super::World;
 use crate::behavior::BLOCK_BEHAVIORS;
+use crate::chunk::chunk_ticket_manager::is_block_ticking;
 use crate::entity::Entity as _;
 use crate::player::connection::NetworkConnection as _;
 
@@ -90,10 +91,9 @@ impl World {
 
     /// Runs queued block events in Vanilla insertion order.
     ///
-    /// Vanilla gates this queue only on simulation range and may synchronously
-    /// load chunks from a piston callback. Steel additionally requires the
-    /// confirmed radius-1 Full neighborhood so the game tick never waits for
-    /// chunk I/O. Deferred events retain their Vanilla retry behavior.
+    /// Callbacks that can access neighboring chunks require the confirmed
+    /// radius-one Full neighborhood so the game tick never waits for chunk I/O.
+    /// Other callbacks can run as soon as the center chunk is Full and simulated.
     pub(crate) fn run_block_events(self: &Arc<Self>) {
         let mut deferred = Vec::new();
 
@@ -104,10 +104,16 @@ impl World {
             };
 
             let chunk_pos = ChunkPos::from_block_pos(event.pos);
-            if !self
-                .chunk_map
-                .is_block_ticking_full_chunk_simulated(chunk_pos)
-            {
+            let behavior = BLOCK_BEHAVIORS.get_behavior(event.block);
+            let ready = if behavior.requires_block_event_neighborhood() {
+                self.chunk_map
+                    .is_block_ticking_full_chunk_simulated(chunk_pos)
+            } else {
+                self.chunk_map
+                    .active_full_chunk_holder(chunk_pos)
+                    .is_some_and(|holder| is_block_ticking(holder.simulation_level()))
+            };
+            if !ready {
                 deferred.push(event);
                 continue;
             }
@@ -178,7 +184,9 @@ mod tests {
     use crate::behavior::init_behaviors;
     use crate::block_entity::entities::EndGatewayBlockEntity;
     use crate::chunk::chunk_ticket_manager::ChunkTicketLevel;
-    use crate::test_support::{fresh_test_world, insert_ready_full_chunk};
+    use crate::test_support::{
+        fresh_test_world, insert_ready_full_chunk, insert_unready_full_chunk,
+    };
 
     #[test]
     fn ordered_queue_suppresses_only_exact_duplicates() {
@@ -215,6 +223,27 @@ mod tests {
         assert_eq!(popped_second.key(), second.key());
         assert_eq!(requeued_first.key(), first.key());
         assert!(queue.pop_front().is_none());
+    }
+
+    #[test]
+    fn ender_chest_events_run_with_only_the_center_chunk_ready() {
+        crate::bootstrap::init_globals();
+        let fixture = fresh_test_world("ender_chest_event_center_only");
+        let world = &fixture.world;
+        let pos = BlockPos::new(1, 64, 1);
+        let chunk = ChunkPos::from_block_pos(pos);
+        insert_unready_full_chunk(world, chunk);
+        assert!(!world.chunk_map.is_block_ticking_full_chunk_simulated(chunk));
+        assert!(world.set_block(
+            pos,
+            vanilla_blocks::ENDER_CHEST.default_state(),
+            UpdateFlags::UPDATE_NONE,
+        ));
+
+        world.block_event(pos, &vanilla_blocks::ENDER_CHEST, 1, 1);
+        world.run_block_events();
+
+        assert_eq!(world.block_events.lock().len(), 0);
     }
 
     #[test]

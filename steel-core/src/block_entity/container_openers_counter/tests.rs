@@ -1,9 +1,8 @@
 use super::ContainerOpenersCounter;
 use crate::{
     behavior::init_behaviors,
-    block_entity::init_block_entities,
+    block_entity::{entities::ChestBlockEntity, init_block_entities},
     entity::{Entity as _, LivingEntity as _},
-    inventory::lock::ContainerRef,
     player::ResetReason,
     test_support::{TestPlayerBuilder, fresh_test_world, insert_ready_full_chunk, use_block},
 };
@@ -11,7 +10,7 @@ use glam::DVec3;
 use std::sync::Arc;
 use steel_registry::{init_vanilla_registry, vanilla_attributes, vanilla_blocks};
 use steel_utils::types::GameType;
-use steel_utils::{BlockPos, ChunkPos, types::UpdateFlags};
+use steel_utils::{BlockPos, ChunkPos, Downcast as _, types::UpdateFlags};
 
 #[test]
 fn recheck_tracks_live_menus_ranges_and_spectators() {
@@ -31,17 +30,19 @@ fn recheck_tracks_live_menus_ranges_and_spectators() {
     player.set_client_loaded(true);
     player.base().set_position_local(DVec3::new(5.5, 64.0, 5.5));
     assert!(world.add_player(Arc::clone(&player), ResetReason::InitialJoin));
-    let container = ContainerRef::from_block_entity(world.get_block_entity(pos).expect("chest"))
-        .expect("inventory");
+    let block_entity = world.get_block_entity(pos).expect("chest");
+    let chest = block_entity
+        .downcast_ref::<ChestBlockEntity>()
+        .expect("chest type");
     use_block(world, pos, &player);
     assert!(player.has_container_open());
     let counter = ContainerOpenersCounter::default();
-    assert_eq!(counter.increment(player.as_ref()).current, 1);
-    assert_eq!(counter.increment(player.as_ref()).current, 2);
+    counter.increment_openers(chest, player.as_ref());
+    counter.increment_openers(chest, player.as_ref());
+    assert_eq!(counter.state.lock().count, 2);
+    counter.recheck_openers(chest);
     assert_eq!(
-        counter
-            .recheck(world, pos, container.container_id())
-            .current,
+        counter.state.lock().count,
         1,
         "one live menu corrects stale increments"
     );
@@ -49,29 +50,17 @@ fn recheck_tracks_live_menus_ranges_and_spectators() {
         .attributes()
         .lock()
         .set_base_value(vanilla_attributes::BLOCK_INTERACTION_RANGE, 2.0);
-    counter.recheck(world, pos, container.container_id());
+    counter.recheck_openers(chest);
     assert_eq!(counter.state.lock().max_interaction_range, 2.0);
     player.restore_game_modes(GameType::Spectator, None);
-    assert_eq!(
-        counter
-            .recheck(world, pos, container.container_id())
-            .current,
-        0
-    );
+    counter.recheck_openers(chest);
+    assert_eq!(counter.state.lock().count, 0);
     assert_eq!(counter.state.lock().max_interaction_range, 0.0);
     player.restore_game_modes(GameType::Survival, None);
-    assert_eq!(
-        counter
-            .recheck(world, pos, container.container_id())
-            .current,
-        1
-    );
+    counter.recheck_openers(chest);
+    assert_eq!(counter.state.lock().count, 1);
     player.do_close_container();
-    assert_eq!(
-        counter
-            .recheck(world, pos, container.container_id())
-            .current,
-        0
-    );
+    counter.recheck_openers(chest);
+    assert_eq!(counter.state.lock().count, 0);
     world.remove_player_for_world_change(&player);
 }

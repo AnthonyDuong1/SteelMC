@@ -22,7 +22,10 @@ pub fn ender_chest(
         container_id,
         Arc::clone(&container),
         ENDER_CHEST_SLOTS / GRID_WIDTH,
-        EnderChestKind { container },
+        EnderChestKind {
+            container,
+            opened: false,
+        },
     )
 }
 
@@ -30,6 +33,7 @@ pub fn ender_chest(
 /// entity the menu was opened from.
 pub struct EnderChestKind {
     container: SyncPlayerEnderChest,
+    opened: bool,
 }
 
 // SAFETY: This Steel-owned key uniquely identifies the concrete menu kind
@@ -43,9 +47,21 @@ impl MenuKind for EnderChestKind {
         self.container.lock().still_valid(player)
     }
 
-    /// `PlayerEnderChestContainer.stopOpen`
-    /// drops the active chest so a later validity check can't consult a stale one.
-    fn removed(&mut self, _behavior: &mut MenuBehavior, _player: &Player) {
+    fn start_open(&mut self, player: &Player) {
+        self.opened = true;
+        let chest = self.container.lock().active_chest();
+        if let Some(chest) = chest {
+            chest.start_open(player);
+        }
+    }
+
+    fn removed(&mut self, _behavior: &mut MenuBehavior, player: &Player) {
+        if std::mem::take(&mut self.opened) {
+            let chest = self.container.lock().active_chest();
+            if let Some(chest) = chest {
+                chest.stop_open(player);
+            }
+        }
         self.container.lock().clear_active_chest();
     }
 }

@@ -9,7 +9,7 @@ use steel_registry::{
         properties::{BlockStateProperties, ChestType},
     },
     data_components::vanilla_components::SeededContainerLoot,
-    vanilla_block_entity_types, vanilla_game_events,
+    vanilla_block_entity_types,
 };
 use steel_utils::{BlockPos, BlockStateId, DowncastType, DowncastTypeKey, translations};
 use text_components::TextComponent;
@@ -17,18 +17,17 @@ use text_components::TextComponent;
 use crate::{
     behavior::{BLOCK_BEHAVIORS, blocks::ChestBlock},
     block_entity::{
-        BlockEntity, BlockEntityBase, BlockEntityLifecycleExt as _, ImplicitComponentGetter,
-        RandomizableContainer,
-        container_openers_counter::{ContainerOpenersCounter, OpenersChange},
+        BlockEntity, BlockEntityBase, ImplicitComponentGetter, RandomizableContainer,
+        container_openers_counter::{ContainerOpenersCounter, ContainerOpenersHooks},
         container_properties::ContainerProperties,
         randomizable_container::RandomizableContainerStorage,
     },
-    entity::{ContainerUser, Entity},
+    entity::{ContainerUser, Entity as _},
     inventory::lock::ContainerRef,
     loot::LootResult,
     nameable::Nameable,
     player::Player,
-    world::{World, game_event::GameEventContext},
+    world::World,
 };
 
 /// Slots stored independently by each half of a chest.
@@ -72,55 +71,7 @@ impl ChestBlockEntity {
 
     /// Reconciles the counter with live container users after a scheduled tick.
     pub fn recheck_open(&self) {
-        if self.is_removed() {
-            return;
-        }
-        let Some(world) = self.get_level() else {
-            return;
-        };
-        let change = self.openers.recheck(
-            &world,
-            self.get_block_pos(),
-            self.storage.container_ref.container_id(),
-        );
-        let open = change.current > 0;
-        self.publish_openers_change(&world, change, None);
-        if open {
-            self.schedule_recheck(&world);
-        }
-    }
-
-    fn schedule_recheck(&self, world: &World) {
-        world.schedule_block_tick_default(
-            self.get_block_pos(),
-            self.get_block_state().get_block(),
-            ContainerOpenersCounter::CHECK_TICK_DELAY,
-        );
-    }
-
-    fn publish_openers_change(
-        &self,
-        world: &Arc<World>,
-        change: OpenersChange,
-        source: Option<&dyn Entity>,
-    ) {
-        let state = self.get_block_state();
-        let pos = self.get_block_pos();
-        let opening = change.previous == 0 && change.current != 0;
-        let closing = change.previous != 0 && change.current == 0;
-        if opening || closing {
-            self.play_sound(world, state, opening);
-            world.game_event(
-                if opening {
-                    &vanilla_game_events::CONTAINER_OPEN
-                } else {
-                    &vanilla_game_events::CONTAINER_CLOSE
-                },
-                pos,
-                &GameEventContext::new(source, None),
-            );
-        }
-        world.block_event(pos, state.get_block(), EVENT_SET_OPEN_COUNT, change.current);
+        self.openers.recheck_openers(self);
     }
 
     fn play_sound(&self, world: &World, state: BlockStateId, opening: bool) {
@@ -146,6 +97,35 @@ impl ChestBlockEntity {
             rand::random_range(0.9..1.0),
             None,
         );
+    }
+}
+
+impl ContainerOpenersHooks for ChestBlockEntity {
+    fn on_open(&self, world: &Arc<World>, state: BlockStateId) {
+        self.play_sound(world, state, true);
+    }
+
+    fn on_close(&self, world: &Arc<World>, state: BlockStateId) {
+        self.play_sound(world, state, false);
+    }
+
+    fn opener_count_changed(
+        &self,
+        world: &Arc<World>,
+        state: BlockStateId,
+        _previous: i32,
+        current: i32,
+    ) {
+        world.block_event(
+            self.get_block_pos(),
+            state.get_block(),
+            EVENT_SET_OPEN_COUNT,
+            current,
+        );
+    }
+
+    fn is_own_container(&self, user: &dyn ContainerUser) -> bool {
+        user.has_container_open_for(self.storage.container_ref.container_id())
     }
 }
 
@@ -178,28 +158,12 @@ impl BlockEntity for ChestBlockEntity {
         Some(self)
     }
     fn start_open(&self, user: &dyn ContainerUser) {
-        if self.is_removed() || user.is_spectator() {
-            return;
-        }
-        let Some(world) = self.get_level() else {
-            return;
-        };
-        let change = self.openers.increment(user);
-        let first = change.previous == 0;
-        self.publish_openers_change(&world, change, Some(user));
-        if first {
-            self.schedule_recheck(&world);
-        }
+        self.openers.increment_openers(self, user);
     }
     fn stop_open(&self, user: &dyn ContainerUser) {
-        if self.is_removed() || user.is_spectator() {
-            return;
-        }
-        let Some(world) = self.get_level() else {
-            return;
-        };
-        self.publish_openers_change(&world, self.openers.decrement(), Some(user));
+        self.openers.decrement_openers(self, user);
     }
+
     fn trigger_event(&self, param_a: i32, _param_b: i32) -> bool {
         // Lid interpolation is client-side; the server publishes the open-count event.
         param_a == EVENT_SET_OPEN_COUNT

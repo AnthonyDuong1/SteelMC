@@ -664,6 +664,11 @@ pub trait BlockBehavior: Send + Sync {
         None
     }
 
+    /// Whether a queued block event can access chunks outside its own chunk.
+    fn requires_block_event_neighborhood(&self) -> bool {
+        true
+    }
+
     /// Handles a queued server block event.
     ///
     /// Mirrors Vanilla `BlockBehaviour.triggerEvent`. Returning `true` publishes

@@ -1,12 +1,15 @@
 //! Ender chest container implementation.
 
-use std::sync::{Arc, Weak};
+use std::{
+    ptr,
+    sync::{Arc, Weak},
+};
 
 use steel_registry::item_stack::ItemStack;
 use steel_utils::locks::SyncMutex;
 use steel_utils::{DowncastType, DowncastTypeKey};
 
-use crate::block_entity::BlockEntity;
+use crate::block_entity::{BlockEntity, BlockEntityBase, SharedBlockEntity};
 use crate::inventory::container::Container;
 use crate::player::Player;
 
@@ -53,6 +56,15 @@ impl PlayerEnderChestContainer {
     /// Clears the active block entity.
     pub fn clear_active_chest(&mut self) {
         self.active_chest = None;
+    }
+
+    pub(crate) fn active_chest(&self) -> Option<SharedBlockEntity> {
+        self.active_chest.as_ref().and_then(Weak::upgrade)
+    }
+
+    pub(crate) fn is_active_chest(&self, chest: &BlockEntityBase) -> bool {
+        self.active_chest()
+            .is_some_and(|active| ptr::eq(active.base(), chest))
     }
 
     /// Checks if the container is still valid for the given player.
