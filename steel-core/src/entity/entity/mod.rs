@@ -9,7 +9,9 @@ use steel_utils::nbt::{NbtNumeric, nbt_collection_values};
 
 use super::*;
 use crate::entity::{
-    entities::objects::vehicles::AbstractMinecart, leash::Leashable, pushing::EntityPush,
+    entities::objects::vehicles::{AbstractBoat, AbstractMinecart},
+    leash::Leashable,
+    pushing::EntityPush,
 };
 
 /// Vanilla `Entity.refreshDimensions` small-entity limit: only entities at most
@@ -425,6 +427,15 @@ pub trait Entity: EntityEventSource + ErasedType + Send + Sync + 'static {
     fn is_pickable(&self) -> bool {
         self.as_living_entity()
             .is_some_and(|living| !living.is_removed())
+    }
+
+    /// Extra radius used when selecting an entity.
+    fn get_pick_radius(&self) -> f32 {
+        if self.as_projectile().is_some() && self.is_pickable() {
+            1.0
+        } else {
+            0.0
+        }
     }
 
     /// Returns whether this entity can be attacked.
@@ -943,8 +954,8 @@ pub trait Entity: EntityEventSource + ErasedType + Send + Sync + 'static {
         self.mark_velocity_sync();
     }
 
-    /// Applies vanilla entity-to-entity push separation.
-    fn push_entity(&self, entity: &dyn Entity) {
+    /// Applies base separation after specialized collision filtering.
+    fn default_push_entity(&self, entity: &dyn Entity) {
         if self
             .as_living_entity()
             .is_some_and(LivingEntity::is_sleeping)
@@ -958,7 +969,6 @@ pub trait Entity: EntityEventSource + ErasedType + Send + Sync + 'static {
 
         let other_position = entity.position();
         let position = self.position();
-
         let Some(impulse) = EntityPush::impulse(position, other_position) else {
             return;
         };
@@ -970,6 +980,11 @@ pub trait Entity: EntityEventSource + ErasedType + Send + Sync + 'static {
         if !entity.is_vehicle() && entity.is_pushable() {
             entity.push_impulse(impulse);
         }
+    }
+
+    /// Applies entity-to-entity push separation.
+    fn push_entity(&self, entity: &dyn Entity) {
+        self.default_push_entity(entity);
     }
 
     /// Builds this entity's default bounding box at `position`.
@@ -1501,7 +1516,7 @@ pub trait Entity: EntityEventSource + ErasedType + Send + Sync + 'static {
         self.interact_entity(player, hand, location)
     }
 
-    /// Shared right-click interaction for mobs: leashing/unleashing, cutting
+    /// Shared right-click interaction for entities: leashing/unleashing, cutting
     /// leash connections, or shearing equipment with shears.
     fn interact_entity(
         &self,
@@ -1509,16 +1524,15 @@ pub trait Entity: EntityEventSource + ErasedType + Send + Sync + 'static {
         hand: InteractionHand,
         _location: DVec3,
     ) -> InteractionResult {
-        let Some(mob) = self.as_mob() else {
+        let Some(leashable) = self.as_leashable() else {
             return InteractionResult::Pass;
         };
-        let is_alive = self.as_living_entity().is_none_or(LivingEntity::is_alive);
-        if !is_alive {
+        if !self.is_alive() {
             return InteractionResult::Pass;
         }
 
         if player.is_secondary_use_active()
-            && mob.can_be_leashed()
+            && leashable.can_be_leashed()
             && self
                 .as_living_entity()
                 .is_none_or(|living| !LivingEntity::is_baby(living))
@@ -1551,12 +1565,12 @@ pub trait Entity: EntityEventSource + ErasedType + Send + Sync + 'static {
             return InteractionResult::Success;
         }
 
-        if let Some(holder) = mob.leash_holder() {
+        if let Some(holder) = leashable.leash_holder() {
             if holder.id() == player.id() {
                 if player.has_infinite_materials() {
-                    mob.remove_leash();
+                    leashable.remove_leash();
                 } else {
-                    mob.drop_leash();
+                    leashable.drop_leash();
                 }
 
                 self.game_event_with_source_entity(
@@ -1576,7 +1590,7 @@ pub trait Entity: EntityEventSource + ErasedType + Send + Sync + 'static {
             let inventory = player.inventory.lock();
             inventory.get_item_in_hand(hand).is(&vanilla_items::LEAD)
         };
-        if !holding_lead || !mob.can_have_a_leash_attached_to(player) {
+        if !holding_lead || !leashable.can_have_a_leash_attached_to(player) {
             return InteractionResult::Pass;
         }
 
@@ -1587,10 +1601,10 @@ pub trait Entity: EntityEventSource + ErasedType + Send + Sync + 'static {
             return InteractionResult::Pass;
         };
 
-        if mob.is_leashed() {
-            mob.drop_leash();
+        if leashable.is_leashed() {
+            leashable.drop_leash();
         }
-        if !mob.set_leashed_to(&player_entity) {
+        if !leashable.set_leashed_to(&player_entity) {
             return InteractionResult::Pass;
         }
 
@@ -1713,6 +1727,11 @@ pub trait Entity: EntityEventSource + ErasedType + Send + Sync + 'static {
     /// Returns this entity as a `Leashable` if it has [`Leashable`] behavior.
     fn as_leashable(&self) -> Option<&dyn Leashable> {
         try_as_dyn::<Self, dyn Leashable>(self)
+    }
+
+    /// Returns this entity as an `AbstractBoat` if it has `AbstractBoat` behavior.
+    fn as_abstract_boat(&self) -> Option<&dyn AbstractBoat> {
+        try_as_dyn::<Self, dyn AbstractBoat>(self)
     }
 
     /// Returns this entity as an `AbstractMinecart` if it has `AbstractMinecart` behavior.
@@ -1957,6 +1976,11 @@ pub trait Entity: EntityEventSource + ErasedType + Send + Sync + 'static {
     /// Sets the entity's rotation as (yaw, pitch) in degrees.
     fn set_rotation(&self, rotation: (f32, f32)) {
         self.base().set_rotation(rotation);
+    }
+
+    /// Sets the entity's yaw in degrees.
+    fn set_y_rot(&self, yaw: f32) {
+        self.base().set_y_rot(yaw);
     }
 
     /// Gets the nearest horizontal direction to the entity's yaw (horizontal rotation).
@@ -2437,6 +2461,14 @@ pub trait Entity: EntityEventSource + ErasedType + Send + Sync + 'static {
     /// Returns vanilla underwater state.
     fn is_under_water(&self) -> bool {
         self.base().was_eye_in_water() && self.is_in_water()
+    }
+
+    /// Allows a vehicle to adjust its passenger's fluid interaction box.
+    fn modify_passenger_fluid_interaction_box(
+        &self,
+        passenger_box: WorldAabb,
+    ) -> Option<WorldAabb> {
+        Some(passenger_box)
     }
 
     /// Returns cached fluid contact from the last entity fluid refresh.

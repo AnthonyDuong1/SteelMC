@@ -1013,12 +1013,21 @@ pub(crate) fn start_riding_entities(
 
     passenger.set_pose(EntityPose::Standing);
     EntityBase::start_riding_relationship(entity_to_ride, passenger);
+    if entity_to_ride.as_abstract_boat().is_some()
+        && let Some(world) = passenger.level()
+    {
+        world.game_event_at(
+            &vanilla_game_events::ENTITY_MOUNT,
+            entity_to_ride.position(),
+            &GameEventContext::new(Some(passenger.as_ref()), None),
+        );
+    }
     if let Some(mob) = passenger.as_mob()
         && mob.is_leashed()
     {
         mob.drop_leash();
     }
-    // TODO: Emit ENTITY_MOUNT game event and riding advancement trigger once those foundations exist.
+    // TODO: Emit ENTITY_MOUNT for other vehicles and trigger the riding advancement.
     true
 }
 

@@ -21,5 +21,5 @@ pub use objects::technical::{
     MarkerEntity, TextDisplayEntity, TextDisplayView, Transformation,
 };
 pub use objects::vehicles::{
-    ChestMinecartEntity, MinecartEntity, SpawnerMinecartEntity, TntMinecartEntity,
+    BoatEntity, ChestMinecartEntity, MinecartEntity, SpawnerMinecartEntity, TntMinecartEntity,
 };

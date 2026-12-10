@@ -68,6 +68,18 @@ pub trait Leashable: Entity {
         self.remove_leash();
     }
 
+    /// Restores leash data, removing the previous connection when absent.
+    fn read_leash_data(&self, nbt: BorrowedNbtCompoundView<'_, '_>) {
+        let new_leash_data = LeashData::load(nbt);
+        let should_remove = self.leash_data().lock().is_some() && new_leash_data.is_none();
+
+        if should_remove {
+            self.remove_leash();
+        }
+
+        *self.leash_data().lock() = new_leash_data;
+    }
+
     /// Whether the entity type permits leashing. Mobs reject `Enemy` types
     /// by default; [`Self::may_be_leashed`] checks existing leash data.
     fn can_be_leashed(&self) -> bool {
@@ -214,6 +226,9 @@ pub trait Leashable: Entity {
             let mut leash_data = self.leash_data().lock();
             if let Some(leash_data) = leash_data.as_mut() {
                 leash_data.set_holder(holder);
+                if self.as_abstract_boat().is_none() {
+                    leash_data.angular_momentum = 0.0;
+                }
             } else {
                 *leash_data = Some(LeashData::from_entity(holder));
             }
@@ -425,7 +440,6 @@ impl LeashData {
 
     pub(super) fn set_holder(&mut self, holder: &SharedEntity) {
         self.holder = LeashHolder::Entity(Arc::downgrade(holder));
-        self.angular_momentum = 0.0;
     }
 
     pub(super) fn save(&self, nbt: &mut NbtCompound) {
