@@ -71,11 +71,6 @@ pub trait EntityFluids: Entity {
         self.fluid_contact().eye_in_lava()
     }
 
-    /// Returns vanilla underwater state.
-    fn is_under_water(&self) -> bool {
-        self.base().was_eye_in_water() && self.is_in_water()
-    }
-
     /// Returns cached fluid contact from the last entity fluid refresh.
     fn fluid_contact(&self) -> EntityFluidContact {
         self.base().fluid_contact()
@@ -123,17 +118,18 @@ pub trait EntityFluids: Entity {
             return contact;
         };
 
-        let contact = if advance_eye_water_history {
-            EntityFluidContact::scan_with_currents(
-                &world,
-                self.position(),
-                self.eye_y(),
-                self.bounding_box(),
-                self.is_pushed_by_fluid(),
-            )
-        } else {
-            EntityFluidContact::scan(&world, self.position(), self.eye_y(), self.bounding_box())
-        };
+        let vehicle = self.vehicle();
+        let contact = EntityFluidContact::scan_with_interaction_box(
+            &world,
+            self.position(),
+            self.eye_y(),
+            self.bounding_box(),
+            advance_eye_water_history && self.is_pushed_by_fluid(),
+            |aabb| match vehicle {
+                Some(vehicle) => vehicle.modify_passenger_fluid_interaction_box(aabb),
+                None => Some(aabb),
+            },
+        );
         if advance_eye_water_history {
             self.base().set_fluid_interaction(contact);
         } else {
@@ -213,14 +209,30 @@ pub fn on_above_bubble_column<E: Entity + ?Sized>(entity: &E, drag_down: bool, p
 
 /// `Entity`'s [`EntityProps::on_inside_bubble_column`].
 pub fn on_inside_bubble_column<E: Entity + ?Sized>(entity: &E, drag_down: bool) {
-    let velocity = entity.velocity();
-    let y = if drag_down {
-        (velocity.y - BUBBLE_COLUMN_DOWN_ACCELERATION).max(BUBBLE_COLUMN_INSIDE_DOWN_MIN_SPEED)
-    } else {
-        (velocity.y + BUBBLE_COLUMN_INSIDE_UP_ACCELERATION).min(BUBBLE_COLUMN_INSIDE_UP_MAX_SPEED)
-    };
-    entity.set_velocity(DVec3::new(velocity.x, y, velocity.z));
+    if entity.can_simulate_movement() {
+        let velocity = entity.velocity();
+        let y = if drag_down {
+            (velocity.y - BUBBLE_COLUMN_DOWN_ACCELERATION).max(BUBBLE_COLUMN_INSIDE_DOWN_MIN_SPEED)
+        } else {
+            (velocity.y + BUBBLE_COLUMN_INSIDE_UP_ACCELERATION)
+                .min(BUBBLE_COLUMN_INSIDE_UP_MAX_SPEED)
+        };
+        entity.set_velocity(DVec3::new(velocity.x, y, velocity.z));
+    }
     entity.reset_fall_distance();
+}
+
+/// `Entity`'s [`EntityProps::is_under_water`].
+pub fn is_under_water<E: Entity + ?Sized>(entity: &E) -> bool {
+    entity.base().was_eye_in_water() && entity.is_in_water()
+}
+
+/// `Entity`'s [`EntityProps::modify_passenger_fluid_interaction_box`].
+pub const fn modify_passenger_fluid_interaction_box<E: Entity + ?Sized>(
+    _entity: &E,
+    passenger_box: WorldAabb,
+) -> Option<WorldAabb> {
+    Some(passenger_box)
 }
 
 /// `Entity`'s [`EntityProps::update_swimming`].

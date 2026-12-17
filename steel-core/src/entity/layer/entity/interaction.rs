@@ -174,16 +174,13 @@ pub fn interact<E: Entity + ?Sized>(
     hand: InteractionHand,
     _location: DVec3,
 ) -> InteractionResult {
-    // Vanilla's `Leashable` is Steel's mob layer.
-    let mob = entity.cast::<Mob<'_>>();
-    let is_alive = entity
-        .cast::<Living<'_>>()
-        .is_none_or(|living| living.is_alive());
+    let leashable = entity.cast::<dyn Leashable>();
+    let is_alive = entity.is_alive();
 
-    if let Some(mob) = &mob
+    if let Some(leashable) = leashable
         && is_alive
         && player.is_secondary_use_active()
-        && mob.leashable().can_be_leashed()
+        && leashable.can_be_leashed()
         && entity
             .cast::<Living<'_>>()
             .is_none_or(|living| !living.is_baby())
@@ -216,19 +213,19 @@ pub fn interact<E: Entity + ?Sized>(
         return InteractionResult::Success;
     }
 
-    let Some(mob) = mob else {
+    let Some(leashable) = leashable else {
         return InteractionResult::Pass;
     };
     if !is_alive {
         return InteractionResult::Pass;
     }
 
-    if let Some(holder) = mob.leashable().leash_holder() {
+    if let Some(holder) = leashable.leash_holder() {
         if holder.id() == player.id() {
             if player.has_infinite_materials() {
-                mob.leashable().remove_leash();
+                leashable.remove_leash();
             } else {
-                mob.leashable().drop_leash();
+                leashable.drop_leash();
             }
 
             entity
@@ -246,7 +243,7 @@ pub fn interact<E: Entity + ?Sized>(
         let inventory = player.inventory.lock();
         inventory.get_item_in_hand(hand).is(&vanilla_items::LEAD)
     };
-    if !holding_lead || !mob.leashable().can_have_a_leash_attached_to(player) {
+    if !holding_lead || !leashable.can_have_a_leash_attached_to(player) {
         return InteractionResult::Pass;
     }
 
@@ -257,10 +254,10 @@ pub fn interact<E: Entity + ?Sized>(
         return InteractionResult::Pass;
     };
 
-    if mob.leashable().is_leashed() {
-        mob.leashable().drop_leash();
+    if leashable.is_leashed() {
+        leashable.drop_leash();
     }
-    if !mob.leashable().set_leashed_to(&player_entity) {
+    if !leashable.set_leashed_to(&player_entity) {
         return InteractionResult::Pass;
     }
 

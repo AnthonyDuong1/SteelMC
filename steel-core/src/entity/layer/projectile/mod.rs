@@ -65,6 +65,7 @@ const SHOOT_INACCURACY_SCALE: f64 = 0.0172_275;
 /// Spawn offset below the shooter's eye for thrown item projectiles.
 const THROWN_ITEM_SPAWN_EYE_OFFSET: f32 = 0.1;
 const ROTATION_LERP_FACTOR: f32 = 0.2;
+const PICK_RADIUS: f32 = 1.0;
 
 mod hit_margin {
     pub const START_TICKS: i32 = 2;
@@ -315,6 +316,15 @@ pub fn is_pickable<E: Parts>(projectile: &E) -> bool {
     )
 }
 
+/// Applies the projectile's extra picking reach when it can be picked.
+pub fn pick_radius<E: Parts>(projectile: &E) -> f32 {
+    if projectile.is_pickable() {
+        PICK_RADIUS
+    } else {
+        0.0
+    }
+}
+
 /// `Projectile`'s [`EntityProps::dimension_changing_delay`].
 #[must_use]
 pub const fn dimension_changing_delay<E: Parts>(_: &E) -> i32 {
@@ -366,6 +376,7 @@ pub const fn entity_props<E: Parts>() -> EntityProps<E, ProjectileLayer> {
         tick: tick::<E>,
         hurt: hurt::<E>,
         is_pickable: is_pickable::<E>,
+        pick_radius: pick_radius::<E>,
         dimension_changing_delay: dimension_changing_delay::<E>,
         may_interact: may_interact::<E>,
         on_above_bubble_column: on_above_bubble_column::<E>,

@@ -161,6 +161,8 @@ entity_props! {
     fn is_pickable() -> bool;
     /// Returns the item stack obtained by middle-clicking this entity.
     fn get_pick_result() -> Option<ItemStack>;
+    /// How far to expand this entity's bounding box for picking, in blocks.
+    fn pick_radius() -> f32;
     /// Returns whether this entity can be attacked.
     ///
     /// Entity types that reject player attacks set this to `false`.
@@ -193,6 +195,10 @@ entity_props! {
     /// Applies bubble-column push velocity while submerged in the column,
     /// dispatching to the projectile override when this entity is a projectile.
     fn on_inside_bubble_column(drag_down: bool);
+    /// Reports whether the entity is underwater.
+    fn is_under_water() -> bool;
+    /// Adjusts the part of a passenger's bounding box that can touch fluid.
+    fn modify_passenger_fluid_interaction_box(passenger_box: WorldAabb) -> Option<WorldAabb>;
     /// Returns whether this entity is allied to `other`.
     fn is_allied_to(other: &dyn Entity) -> bool;
     /// Returns whether this entity is a marker armor stand.

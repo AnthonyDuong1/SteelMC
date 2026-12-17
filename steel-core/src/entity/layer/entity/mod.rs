@@ -48,8 +48,9 @@ pub use fire::{
     scaled_ignite_ticks, should_play_lava_hurt_sound,
 };
 pub use fluids::{
-    do_water_splash_effect, is_pushed_by_fluid, is_swimming, on_above_bubble_column,
-    on_inside_bubble_column, update_swimming,
+    do_water_splash_effect, is_pushed_by_fluid, is_swimming, is_under_water,
+    modify_passenger_fluid_interaction_box, on_above_bubble_column, on_inside_bubble_column,
+    update_swimming,
 };
 pub use interaction::{
     interact, may_interact, notify_leash_holder, notify_leashee_removed, player_touch,
@@ -774,6 +775,11 @@ pub const fn is_pickable<E: Entity + ?Sized>(_entity: &E) -> bool {
 /// `Entity`'s [`EntityProps::get_pick_result`]: entities have none.
 pub const fn get_pick_result<E: Entity + ?Sized>(_entity: &E) -> Option<ItemStack> {
     None
+}
+
+/// Base entities use their exact bounding boxes for picking.
+pub const fn pick_radius<E: Entity + ?Sized>(_entity: &E) -> f32 {
+    0.0
 }
 
 /// `Entity`'s [`EntityProps::is_pushable`].

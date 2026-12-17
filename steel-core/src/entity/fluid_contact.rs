@@ -112,7 +112,21 @@ impl EntityFluidContact {
         bounding_box: WorldAabb,
         include_current: bool,
     ) -> Self {
-        let Some(bounds) = Self::scan_bounds(bounding_box) else {
+        Self::scan_with_interaction_box(world, position, eye_y, bounding_box, include_current, Some)
+    }
+
+    pub(crate) fn scan_with_interaction_box(
+        world: &Arc<World>,
+        position: DVec3,
+        eye_y: f64,
+        bounding_box: WorldAabb,
+        include_current: bool,
+        modify_box: impl FnOnce(WorldAabb) -> Option<WorldAabb>,
+    ) -> Self {
+        let interaction_box = bounding_box.deflate(FLUID_INTERACTION_MARGIN);
+        let Some(bounds) = modify_box(interaction_box)
+            .and_then(|aabb| Self::scan_bounds(aabb, bounding_box.min_y()))
+        else {
             return Self::default();
         };
         if !has_fluid_and_loaded(world, bounds) {
@@ -204,7 +218,10 @@ impl EntityFluidContact {
         height_at: impl FnMut(BlockPos, FluidState) -> f32,
         flow_at: impl FnMut(BlockPos, FluidState) -> DVec3,
     ) -> Self {
-        let Some(bounds) = Self::scan_bounds(bounding_box) else {
+        let Some(bounds) = Self::scan_bounds(
+            bounding_box.deflate(FLUID_INTERACTION_MARGIN),
+            bounding_box.min_y(),
+        ) else {
             return Self::default();
         };
 
@@ -219,8 +236,7 @@ impl EntityFluidContact {
         )
     }
 
-    fn scan_bounds(bounding_box: WorldAabb) -> Option<FluidScanBounds> {
-        let interaction_box = bounding_box.deflate(FLUID_INTERACTION_MARGIN);
+    fn scan_bounds(interaction_box: WorldAabb, entity_y: f64) -> Option<FluidScanBounds> {
         if interaction_box.is_empty() {
             return None;
         }
@@ -237,7 +253,7 @@ impl EntityFluidContact {
 
         Some(FluidScanBounds {
             interaction_box,
-            entity_y: bounding_box.min(Axis::Y),
+            entity_y,
             x0,
             y0,
             z0,
