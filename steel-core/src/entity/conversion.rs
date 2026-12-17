@@ -5,7 +5,10 @@ use steel_utils::types::Difficulty;
 
 use crate::entity::prelude::*;
 use crate::entity::registry::ENTITIES;
-use crate::entity::{Ageable, Entity, Mob, RemovalReason, SharedEntity, start_riding_entities};
+use crate::entity::{
+    Ageable, Entity, Mob, RemovalReason, SharedEntity, start_riding_entities,
+    start_riding_entities_with_mount_event,
+};
 use crate::inventory::equipment::EquipmentSlot;
 
 /// Finalizes a freshly converted mob.
@@ -141,7 +144,7 @@ fn convert_single(from: &Mob<'_>, to: &Mob<'_>, to_arc: &SharedEntity, params: C
 
     if let Some(vehicle) = from.vehicle() {
         from.stop_riding();
-        start_riding_entities(to_arc, &vehicle, false);
+        start_riding_entities_with_mount_event(to_arc, &vehicle, false, false);
     }
 
     if params.keep_equipment {

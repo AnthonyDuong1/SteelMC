@@ -4,6 +4,7 @@ use super::*;
 use crate::entity::Leashable;
 use crate::entity::leash::{DELAYED_LEASH_DROP_TICKS, LeashAttachment};
 use crate::entity::next_entity_id;
+use crate::test_support::load_additional;
 
 #[test]
 fn living_ride_tick_resets_fall_distance() {
@@ -196,6 +197,27 @@ fn set_leashed_to_notifies_replaced_holder() {
 
     assert_eq!(old_holder_typed.removed_notifications(), vec![3]);
     assert_eq!(new_holder_typed.removed_notifications().len(), 0);
+}
+
+#[test]
+fn loading_mob_without_leash_notifies_previous_holder_once() {
+    init_vanilla_registry();
+
+    let holder = LeashNotificationTestEntity::new(1);
+    let holder_entity: SharedEntity = Arc::<LeashNotificationTestEntity>::clone(&holder);
+    let chicken: SharedEntity =
+        ChickenEntity::new(&vanilla_entities::CHICKEN, 3, DVec3::ZERO, Weak::new());
+    let leashable = chicken
+        .cast::<dyn Leashable>()
+        .expect("chicken should expose leashable behavior");
+    assert!(leashable.set_leashed_to(&holder_entity));
+
+    let nbt = NbtCompound::new();
+    load_additional(chicken.as_ref(), &nbt);
+    load_additional(chicken.as_ref(), &nbt);
+
+    assert!(!leashable.may_be_leashed());
+    assert_eq!(holder.removed_notifications(), vec![chicken.id()]);
 }
 
 #[test]

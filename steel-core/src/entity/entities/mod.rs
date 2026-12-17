@@ -21,6 +21,7 @@ pub use objects::technical::{
     Alignment, BillboardConstraints, BlockDisplayEntity, Brightness, Display, InteractionEntity,
     ItemDisplayContext, ItemDisplayEntity, MarkerEntity, TextDisplayEntity, Transformation,
 };
+pub use objects::vehicles::boats::BoatEntity;
 pub use objects::vehicles::{
     ChestMinecartEntity, MinecartEntity, SpawnerMinecartEntity, TntMinecartEntity,
 };

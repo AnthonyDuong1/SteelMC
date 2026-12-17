@@ -1,6 +1,7 @@
 //! Vehicle entities.
 
 pub mod abstract_minecart;
+pub mod boats;
 mod chest_minecart;
 mod minecart;
 mod minecart_behavior;

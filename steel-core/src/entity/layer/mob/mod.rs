@@ -52,7 +52,7 @@ use crate::entity::damage::DamageSource;
 use crate::entity::entities::objects::items::ItemEntity;
 use crate::entity::entity;
 use crate::entity::layer::props::layer_props;
-use crate::entity::leash::{LeashData, LeashSlot, Leashable};
+use crate::entity::leash::{LeashSlot, Leashable};
 use crate::entity::living_entity;
 use crate::entity::prelude::*;
 use crate::entity::{Ageable, EntityProps, EntityTable};
@@ -1220,7 +1220,7 @@ impl<'a> Mob<'a> {
             .byte_value("PersistenceRequired")
             .is_some_and(|value| value != 0);
         self.mob_base().state.lock().drop_chances = DropChances::load(nbt);
-        *self.mob_base().leash_data().lock() = LeashData::load(nbt);
+        self.leashable().read_leash_data(nbt);
         let home_radius = nbt.int_value("home_radius").unwrap_or(-1);
         if home_radius >= 0 {
             let home_position = nbt

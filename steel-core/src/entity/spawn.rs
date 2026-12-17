@@ -17,6 +17,7 @@ use steel_utils::nbt::{NbtNumeric, merge_nbt_compounds, nbt_collection_values};
 use steel_utils::{BlockPos, Identifier, UuidExt, WorldAabb, axis::Axis, types::Difficulty};
 
 use super::{AddEntityError, ENTITIES, SharedEntity};
+use crate::behavior::BlockCollisionContext;
 use crate::entity::Mob;
 use crate::entity::entity::{read_nbt_dvec3, read_nbt_rotation, sanitize_nbt_motion};
 use crate::entity::prelude::*;
@@ -440,7 +441,8 @@ fn entity_y_offset(
         f64::from(spawn_pos.y() + 1),
         f64::from(spawn_pos.z() + 1),
     );
-    let shapes = WorldCollisionProvider::new(world).get_block_collisions(&collision_box);
+    let shapes = WorldCollisionProvider::new(world)
+        .get_collisions_with_context(&collision_box, BlockCollisionContext::empty());
     1.0 + collide(
         Axis::Y,
         &entity_box,

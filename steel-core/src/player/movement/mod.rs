@@ -14,7 +14,7 @@ use glam::{DVec3, Vec3Swizzles};
 use steel_math::{round_f32, round_f64, wrap_degrees};
 use steel_protocol::packets::game::{
     CMoveVehicle, CPlayerPosition, PlayerCommandAction, RelativeMovement, SAcceptTeleportation,
-    SMovePlayer, SMoveVehicle, SPlayerCommand, SPlayerInput,
+    SMovePlayer, SMoveVehicle, SPaddleBoat, SPlayerCommand, SPlayerInput,
 };
 use steel_registry::entity_type::EntityTypeRef;
 use steel_registry::stat::custom::CustomStatRef;
@@ -24,6 +24,7 @@ use steel_utils::types::GameType;
 use steel_utils::{TICKS_PER_SECOND, translations};
 
 use crate::entity::Living;
+use crate::entity::entities::objects::vehicles::boats::AbstractBoat;
 use crate::entity::prelude::*;
 use crate::entity::{
     AcceptedClientMovement, AcceptedClientMovementOutcome, Entity, EntityMoveError,
@@ -495,6 +496,15 @@ impl Player {
             .lock()
             .mark_last_good_position(self.position());
         self.handle_player_known_movement(client_delta);
+    }
+
+    /// Updates the paddles of the boat this player directly controls.
+    pub fn handle_paddle_boat(&self, packet: SPaddleBoat) {
+        if let Some(vehicle) = self.controlled_vehicle()
+            && let Some(boat) = vehicle.cast::<AbstractBoat<'_>>()
+        {
+            boat.set_paddle_state(packet.left, packet.right);
+        }
     }
 
     /// Handles a controlled-vehicle movement packet.

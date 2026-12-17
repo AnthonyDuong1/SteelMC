@@ -917,9 +917,18 @@ pub(crate) fn start_riding_entities(
     entity_to_ride: &SharedEntity,
     force: bool,
 ) -> bool {
-    if entity_to_ride
-        .id()
-        .eq(&passenger.vehicle().map_or(-1, |v| v.id()))
+    start_riding_entities_with_mount_event(passenger, entity_to_ride, force, true)
+}
+
+fn start_riding_entities_with_mount_event(
+    passenger: &SharedEntity,
+    entity_to_ride: &SharedEntity,
+    force: bool,
+    send_event_and_triggers: bool,
+) -> bool {
+    if passenger
+        .vehicle()
+        .is_some_and(|vehicle| vehicle.id() == entity_to_ride.id())
     {
         return false;
     }
@@ -944,25 +953,33 @@ pub(crate) fn start_riding_entities(
         vehicle_entity = vehicle.vehicle();
     }
 
-    if force
-        || passenger.can_ride(entity_to_ride.as_ref())
-            && entity_to_ride.can_add_passenger(passenger.as_ref())
+    if !force
+        && (!passenger.can_ride(entity_to_ride.as_ref())
+            || !entity_to_ride.can_add_passenger(passenger.as_ref()))
     {
-        if passenger.is_passenger() {
-            passenger.stop_riding();
-        }
-
-        passenger.set_pose(EntityPose::Standing);
-        EntityBase::start_riding_relationship(entity_to_ride, passenger);
-        if let Some(mob) = passenger.cast::<Mob<'_>>()
-            && mob.leashable().is_leashed()
-        {
-            mob.leashable().drop_leash();
-        }
-        // TODO: Emit ENTITY_MOUNT game event and riding advancement trigger once those foundations exist.
-        return true;
+        return false;
     }
-    false
+
+    if passenger.is_passenger() {
+        passenger.stop_riding();
+    }
+
+    passenger.set_pose(EntityPose::Standing);
+    EntityBase::start_riding_relationship(entity_to_ride, passenger);
+    if send_event_and_triggers && let Some(world) = passenger.level() {
+        world.game_event_at(
+            &vanilla_game_events::ENTITY_MOUNT,
+            entity_to_ride.position(),
+            &GameEventContext::new(Some(passenger.as_ref()), None),
+        );
+    }
+    if let Some(mob) = passenger.cast::<Mob<'_>>()
+        && mob.leashable().is_leashed()
+    {
+        mob.leashable().drop_leash();
+    }
+    // TODO: Trigger START_RIDING when the advancement criterion exists.
+    true
 }
 
 pub(crate) fn change_entity_world(

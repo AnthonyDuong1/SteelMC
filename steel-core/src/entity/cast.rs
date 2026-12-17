@@ -4,6 +4,9 @@ use std::any::try_as_dyn;
 
 use steel_utils::{Downcast as _, DowncastType};
 
+use crate::entity::entities::objects::vehicles::boats::abstract_boat::{
+    AbstractBoat, AbstractBoatMethods,
+};
 use crate::entity::layer::abstract_minecart::AbstractMinecart;
 use crate::entity::layer::{AbstractArrowLayer, PathfinderLayer};
 use crate::entity::{
@@ -79,6 +82,7 @@ macro_rules! capabilities {
 }
 
 capabilities! {
+    AbstractBoatMethods,
     AbstractMinecartMethods,
     AbstractWindCharge,
     AgeableMethods,
@@ -108,7 +112,15 @@ macro_rules! layer_views {
     };
 }
 
-layer_views!(AbstractMinecart, Ageable, Animal, Living, Mob, Projectile);
+layer_views!(
+    AbstractBoat,
+    AbstractMinecart,
+    Ageable,
+    Animal,
+    Living,
+    Mob,
+    Projectile
+);
 
 impl<'a> EntityCastTarget<'a> for PathfinderLayer {
     type Output = Mob<'a>;

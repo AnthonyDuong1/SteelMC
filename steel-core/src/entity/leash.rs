@@ -25,15 +25,15 @@ use crate::entity::{Entity, SharedEntity, WeakEntity};
 pub const LEASH_SNAP_DISTANCE: f64 = 12.0;
 pub const LEASH_ELASTIC_DISTANCE: f64 = 6.0;
 pub const LEASH_AXIS_SPECIFIC_ELASTICITY: DVec3 = DVec3::new(0.8, 0.2, 0.8);
-pub const LEASH_SPRING_DAMPENING: f64 = 0.7;
+const LEASH_DAMPENED_FORCE_MULTIPLIER: f64 = 0.3_f32 as f64;
 pub const LEASH_TORSIONAL_ELASTICITY: f64 = 10.0;
 pub const LEASH_STIFFNESS: f64 = 0.11;
 pub const ENTITY_LEASH_ATTACHMENT_POINT: DVec3 = DVec3::new(0.0, 0.5, 0.5);
 pub const LEASHER_ATTACHMENT_POINT: DVec3 = DVec3::new(0.0, 0.5, 0.0);
 pub const DELAYED_LEASH_DROP_TICKS: i32 = 100;
-pub const BASE_HORIZONTAL_FRICTION: f64 = 0.91;
+pub const BASE_HORIZONTAL_FRICTION: f64 = 0.91_f32 as f64;
 /// Angular leash friction in water or lava.
-pub const LEASH_LIQUID_ANGULAR_FRICTION: f64 = 0.8;
+pub const LEASH_LIQUID_ANGULAR_FRICTION: f64 = 0.8_f32 as f64;
 
 /// A leashable's leash data, with a flag for whether any exists so that an
 /// unleashed entity is answered without locking.
@@ -122,6 +122,15 @@ pub trait Leashable: Entity {
     /// released: as unreachable as vanilla's removed holder.
     fn leash_holder_dropped(&self) -> bool {
         self.is_leashed() && self.leash_holder().is_none()
+    }
+
+    /// Loads saved leash data and detaches an existing leash when the data is absent.
+    fn read_leash_data(&self, nbt: BorrowedNbtCompoundView<'_, '_>) {
+        let leash = LeashData::load(nbt);
+        if leash.is_none() && self.may_be_leashed() {
+            self.remove_leash();
+        }
+        *self.leash_data().lock() = leash;
     }
 
     /// Whether leash data exists, including pending save restoration.
@@ -218,10 +227,11 @@ pub trait Leashable: Entity {
 
         let relative_velocity_to_leasher =
             leash_holder_movement(holder) - leash_holder_movement(self.as_entity());
-        self.push_impulse(
-            axis_specific_leash_elasticity(wrench.force)
-                + relative_velocity_to_leasher * LEASH_STIFFNESS,
-        );
+        let impulse = axis_specific_leash_elasticity(wrench.force)
+            + relative_velocity_to_leasher * LEASH_STIFFNESS;
+        if impulse.is_finite() {
+            self.set_velocity(self.velocity() + impulse);
+        }
         true
     }
 
@@ -243,8 +253,10 @@ pub trait Leashable: Entity {
 
     /// Rotates this entity with the provided angular momentum value.
     fn rotate_by_leash_angular_momentum(&self, angular_momentum: f64) {
-        let (yaw, pitch) = self.rotation();
-        self.set_rotation((yaw - angular_momentum as f32, pitch));
+        let yaw = (f64::from(self.rotation().0) - angular_momentum) as f32;
+        if yaw.is_finite() {
+            self.base().set_y_rot(yaw);
+        }
     }
 
     /// Returns the angular momentum experienced by this entity (if it is leashed).
@@ -517,7 +529,6 @@ impl LeashData {
 
     pub(super) fn set_holder(&mut self, holder: &SharedEntity) {
         self.holder = LeashHolder::Entity(Arc::downgrade(holder));
-        self.angular_momentum = 0.0;
     }
 
     pub(super) fn save(&self, nbt: &mut NbtCompound) {
@@ -628,7 +639,7 @@ pub(super) fn compute_dampened_spring_interaction(
     let mut displacement = (pivot_point - object_position).normalize() * (distance - spring_slack);
     let torque = torque_from_force(lever_arm, displacement);
     if object_motion.dot(displacement) >= 0.0 {
-        displacement *= 1.0 - LEASH_SPRING_DAMPENING;
+        displacement *= LEASH_DAMPENED_FORCE_MULTIPLIER;
     }
 
     Some(LeashWrench::new(displacement, torque))

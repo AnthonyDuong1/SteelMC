@@ -72,6 +72,7 @@ layers! {
         }
         BlockAttachedLayer "BlockAttachedEntity" {}
         VehicleEntityLayer "VehicleEntity" {
+            AbstractBoatLayer "AbstractBoat" {}
             AbstractMinecartLayer "AbstractMinecart" {}
         }
         DisplayLayer "Display" {}

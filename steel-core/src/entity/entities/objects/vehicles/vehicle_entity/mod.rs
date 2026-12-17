@@ -204,6 +204,12 @@ pub fn hurt<E: VehicleEntity>(
     true
 }
 
+/// Checks whether this vehicle can collide with another entity.
+pub fn can_vehicle_collide<E: Entity>(vehicle: &E, other: &dyn Entity) -> bool {
+    (other.can_be_collided_with(Some(vehicle)) || other.is_pushable())
+        && !vehicle.is_passenger_of_same_vehicle(other)
+}
+
 /// Mob explosions leave vehicles intact while `mobGriefing` is off.
 pub fn ignore_explosion<E: Entity>(_vehicle: &E, explosion: &dyn Explosion) -> bool {
     explosion

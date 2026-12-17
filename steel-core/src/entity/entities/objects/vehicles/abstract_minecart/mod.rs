@@ -25,6 +25,7 @@ use steel_utils::block_util::FoundRectangle;
 use steel_utils::{BlockPos, BlockStateId, DowncastType, WorldAabb};
 
 use super::minecart_behavior::MinecartBehavior;
+pub use super::vehicle_entity::can_vehicle_collide as can_collide_with;
 use super::vehicle_entity::{self, Vehicle};
 use crate::entity::component::{Components as _, Has};
 use crate::entity::dismount_helper;
@@ -192,12 +193,6 @@ pub const fn movement_emission<E: Parts>(_: &E) -> EntityMovementEmission {
     EntityMovementEmission::Events
 }
 
-/// `AbstractMinecart`'s [`EntityProps::can_collide_with`].
-pub fn can_collide_with<E: Parts>(minecart: &E, other: &dyn Entity) -> bool {
-    (other.can_be_collided_with(Some(minecart)) || other.is_pushable())
-        && !minecart.is_passenger_of_same_vehicle(other)
-}
-
 /// `AbstractMinecart`'s [`EntityProps::is_pushable`].
 #[must_use]
 pub const fn is_pushable<E: Parts>(_: &E) -> bool {
@@ -282,7 +277,7 @@ pub const fn entity_props<E: Parts>() -> EntityProps<E, AbstractMinecartLayer> {
         block_speed_factor: block_speed_factor::<E>,
         blocks_building: blocks_building::<E>,
         movement_emission: movement_emission::<E>,
-        can_collide_with: can_collide_with::<E>,
+        can_collide_with: vehicle_entity::can_vehicle_collide,
         is_pushable: is_pushable::<E>,
         is_pickable: is_pickable::<E>,
         relative_portal_position: relative_portal_position::<E>,
