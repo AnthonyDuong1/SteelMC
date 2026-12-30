@@ -9,6 +9,7 @@ use steel_registry::{
         block_state_ext::BlockStateExt,
         properties::{BlockStateProperties, DoubleBlockHalf, EnumProperty, IntProperty},
     },
+    item_stack::ItemStack,
     vanilla_block_tags::BlockTag,
     vanilla_blocks,
 };
@@ -23,7 +24,9 @@ use crate::behavior::blocks::vegetation::Vegetation;
 use crate::behavior::blocks::vegetation::bonemealable::Bonemealable;
 use crate::behavior::blocks::vegetation::crop_block::destroy_crop_on_ravager_contact;
 use crate::behavior::{BlockBehavior, BlockPlaceContext};
+use crate::block_entity::SharedBlockEntity;
 use crate::entity::{Entity, InsideBlockEffectCollector};
+use crate::player::Player;
 use crate::world::{LevelReader, ScheduledTickAccess, World};
 
 const HALF_PROPERTY: &EnumProperty<DoubleBlockHalf> = &BlockStateProperties::DOUBLE_BLOCK_HALF;
@@ -161,6 +164,29 @@ impl PitcherCropBlock {
 }
 
 impl BlockBehavior for PitcherCropBlock {
+    fn player_will_destroy(
+        &self,
+        state: BlockStateId,
+        world: &Arc<World>,
+        pos: BlockPos,
+        player: &Player,
+    ) -> BlockStateId {
+        self.base.player_will_destroy(state, world, pos, player)
+    }
+
+    fn player_destroy(
+        &self,
+        world: &Arc<World>,
+        player: &Player,
+        pos: BlockPos,
+        state: BlockStateId,
+        block_entity: Option<&SharedBlockEntity>,
+        tool: &ItemStack,
+    ) {
+        self.base
+            .player_destroy(world, player, pos, state, block_entity, tool);
+    }
+
     fn get_state_for_placement(&self, context: &BlockPlaceContext<'_>) -> Option<BlockStateId> {
         if self.may_place_on(
             context.world.get_block_state(context.place_pos().below()),

@@ -1,10 +1,12 @@
 use steel_math::lerp;
+use steel_registry::blocks::block_state_ext::BlockStateExt as _;
 
 use super::{
     Arc, Axis, BlockLocalAabb, BlockPos, BlockStateId, DVec3, DamageSource, Entity, EntityTypeRef,
-    ItemStack, SharedBlockEntity, SmallVec, SoundEventRef, VoxelShape, World, vanilla_damage_types,
-    vanilla_entities,
+    ItemStack, Player, SharedBlockEntity, SmallVec, SoundEventRef, VoxelShape, World,
+    vanilla_damage_types, vanilla_entities,
 };
+use crate::behavior::BLOCK_BEHAVIORS;
 use crate::block_entity::BlockEntity;
 use crate::entity::EntityCast as _;
 use crate::entity::Living;
@@ -138,6 +140,20 @@ impl<'a> BlockLootContext<'a> {
         }
     }
 
+    pub(crate) fn for_player_destroy(
+        world: &'a Arc<World>,
+        pos: BlockPos,
+        player: &'a Player,
+        block_entity: Option<&'a SharedBlockEntity>,
+        tool: &'a ItemStack,
+    ) -> Self {
+        Self::new(world, pos)
+            .with_entity(Some(player))
+            .with_tool(tool)
+            .without_block_entity()
+            .with_block_entity(block_entity.map(Arc::as_ref))
+    }
+
     /// Adds the entity responsible for destroying the block.
     #[must_use]
     pub const fn with_entity(mut self, entity: Option<&'a dyn Entity>) -> Self {
@@ -217,6 +233,22 @@ impl<'a> BlockLootContext<'a> {
         };
         let context = self.with_block_entity(self.block_entity.or(live_block_entity.as_deref()));
         World::block_drops(state, &context, &mut DynamicDrops::default())
+    }
+
+    pub(crate) fn drop_resources(&self, state: BlockStateId) {
+        for item in self.get_drops(state) {
+            self.world.pop_resource(self.pos, item);
+        }
+        let empty_tool = ItemStack::empty();
+        BLOCK_BEHAVIORS
+            .get_behavior(state.get_block())
+            .spawn_after_break(
+                state,
+                self.world,
+                self.pos,
+                self.tool.unwrap_or(&empty_tool),
+                true,
+            );
     }
 
     pub(crate) const fn entity(&self) -> Option<&'a dyn Entity> {

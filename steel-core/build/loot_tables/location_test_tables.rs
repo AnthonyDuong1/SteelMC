@@ -1,4 +1,4 @@
-//! Isolates camp-map eligibility from the other modifiers in the source table.
+//! Location predicate fixtures and isolated camp-map eligibility checks.
 use std::path::Path;
 
 use serde_json::{Value, json};
@@ -54,11 +54,43 @@ pub(super) fn inputs() -> impl IntoIterator<Item = (&'static str, Value)> {
         ),
         ("LOCATION_NO_PREDICATE", table(json!({}))),
         ("LOCATION_EMPTY_PREDICATE", table(json!({"predicate":{}}))),
+        ("LOCATION_BLOCK_BARE", block_table("stone")),
+        ("LOCATION_BLOCK_EMPTY_NAMESPACE", block_table(":stone")),
+        ("LOCATION_BLOCK_FOREIGN", block_table("steel:stone")),
+        ("LOCATION_BLOCK_INVALID", block_table("minecraft:STONE")),
+        (
+            "BLOCK_TAG",
+            both_block_checks(json!({"blocks":"#minecraft:oak_logs","state":{"axis":"y"}})),
+        ),
+        (
+            "BLOCK_LIST",
+            both_block_checks(json!({
+                "blocks":["minecraft:spruce_log","minecraft:oak_log"], "state":{"axis":"y"}
+            })),
+        ),
+        ("BLOCK_EMPTY_LIST", both_block_checks(json!({"blocks":[]}))),
+        (
+            "BLOCK_STATE_ONLY",
+            both_block_checks(json!({"state":{"axis":"y"}})),
+        ),
         (
             "LOCATION_UNSUPPORTED",
-            table(json!({"predicate":{"biomes":"minecraft:bamboo_jungle","block":{}}})),
+            table(json!({"predicate":{"biomes":"minecraft:bamboo_jungle","can_see_sky":true}})),
         ),
     ]
+}
+
+fn block_table(key: &str) -> Value {
+    table(json!({"predicate":{"block":{"blocks":key}}}))
+}
+
+fn both_block_checks(mut predicate: Value) -> Value {
+    let location = json!({"type":"minecraft:location_check","predicate":{"block":predicate}});
+    predicate["type"] = json!("minecraft:match_block");
+    json!({"pools":[{"rolls":1,"entries":[{
+        "type":"minecraft:item","name":"minecraft:map",
+        "condition":{"type":"minecraft:all_of","terms":[predicate,location]}
+    }]}]})
 }
 
 fn table(mut condition: Value) -> Value {

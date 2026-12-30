@@ -9,7 +9,7 @@ use steel_registry::{REGISTRY, RegistryExt, TaggedRegistryExt, vanilla_blocks};
 use steel_utils::types::UpdateFlags;
 use steel_utils::{BlockPos, BlockStateId};
 
-use crate::behavior::{BlockBehavior, BlockPlaceContext};
+use crate::behavior::{BlockBehavior, BlockLootContext, BlockPlaceContext};
 use crate::block_entity::SharedBlockEntity;
 use crate::chunk::light::LightLayer;
 use crate::player::Player;
@@ -74,12 +74,14 @@ impl BlockBehavior for IceBlock {
     fn player_destroy(
         &self,
         world: &Arc<World>,
-        _player: &Player,
+        player: &Player,
         pos: BlockPos,
-        _state: BlockStateId,
-        _block_entity: Option<&SharedBlockEntity>,
+        state: BlockStateId,
+        block_entity: Option<&SharedBlockEntity>,
         tool: &ItemStack,
     ) {
+        BlockLootContext::for_player_destroy(world, pos, player, block_entity, tool)
+            .drop_resources(state);
         if !Self::prevents_ice_melting(tool) {
             if world.dimension_type.water_evaporates {
                 world.set_block(
@@ -99,6 +101,7 @@ impl BlockBehavior for IceBlock {
             }
         }
     }
+
     fn random_tick(&self, state: BlockStateId, world: &Arc<World>, pos: BlockPos) {
         if world.light_value_at(LightLayer::Block, pos)
             > BASE_MELT_LIGHT_LEVEL - state.get_light_dampening()

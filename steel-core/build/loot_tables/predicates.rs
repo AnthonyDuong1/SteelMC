@@ -6,8 +6,8 @@ use serde::{Deserialize, Deserializer, de::IgnoredAny};
 
 use super::{
     Compiler, TokenStream, ident, identifier,
-    model::{Bounds, IntRange, yes},
-    quote,
+    model::{Bounds, HolderSet, IntRange, StateProperties, yes},
+    quote, try_vanilla_ident,
 };
 
 impl Compiler {
@@ -190,6 +190,48 @@ impl Compiler {
         } else {
             quote! { !#check }
         }
+    }
+}
+
+/// Shared state checks for the loot context and a block at a world position.
+/// Ranged state properties and block-entity NBT/component predicates are unsupported.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct BlockStatePredicate {
+    blocks: Option<HolderSet>,
+    #[serde(default)]
+    state: StateProperties,
+}
+
+impl BlockStatePredicate {
+    pub(super) fn compile_state(&self, source: TokenStream) -> Option<TokenStream> {
+        let mut checks = Vec::new();
+        match &self.blocks {
+            Some(HolderSet::Tag(key)) => {
+                let tag = try_vanilla_ident(key)?;
+                checks.push(quote! {
+                    state.get_block().has_tag(steel_registry::vanilla_block_tags::BlockTag::#tag)
+                });
+            }
+            Some(HolderSet::Entries(keys)) => {
+                let blocks = keys
+                    .iter()
+                    .map(try_vanilla_ident)
+                    .collect::<Option<Vec<_>>>()?;
+                checks.push(quote! {
+                    [#(&steel_registry::vanilla_blocks::#blocks),*].contains(&state.get_block())
+                });
+            }
+            None => {}
+        }
+        checks.extend(self.state.iter().map(|(name, expected)| {
+            quote! { state.get_property_str(#name) == Some(#expected) }
+        }));
+        if checks.is_empty() {
+            return Some(quote! { #source.is_some() });
+        }
+        let matches = Compiler::all(&checks);
+        Some(quote! { #source.is_some_and(|state| #matches) })
     }
 }
 

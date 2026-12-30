@@ -3,11 +3,11 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 
 use crate::loot_tables::{
-    Compiler, TokenStream, ident, identifier,
+    Compiler, TokenStream, ident, identifier, identifier_tokens,
     model::{
         CompileModifier, Condition, ContextFloatProvider, ContextIntProvider, Holder, HolderSet,
     },
-    quote,
+    quote, vanilla_ident,
 };
 
 #[derive(Deserialize)]
@@ -21,8 +21,8 @@ impl CompileModifier for SetInstrument {
     fn compile(&self, _compiler: &mut Compiler) -> TokenStream {
         let Self { options, .. } = self;
         let options = match options {
-            HolderSet::Single(key) if key.starts_with('#') => {
-                let tag = identifier(&key[1..]);
+            HolderSet::Tag(key) => {
+                let tag = identifier_tokens(key);
                 quote! {{
                     let Some(instruments) = REGISTRY.instruments.get_tag(&#tag) else {
                         return ctx.unsupported("missing instrument tag");
@@ -30,19 +30,12 @@ impl CompileModifier for SetInstrument {
                     instruments
                 }}
             }
-            HolderSet::Single(key) => {
-                let key = ident(key);
-                quote! { vec![&steel_registry::vanilla_instruments::#key] }
-            }
-            HolderSet::List(keys) => {
-                let instruments = keys.iter().map(|key| {
-                    let key = ident(key);
-                    quote! { &steel_registry::vanilla_instruments::#key }
-                });
-                quote! { vec![#(#instruments),*] }
+            HolderSet::Entries(keys) => {
+                let instruments = keys.iter().map(vanilla_ident);
+                quote! { vec![#(&steel_registry::vanilla_instruments::#instruments),*] }
             }
         };
-        quote! { let options = #options;
+        quote! { let options: Vec<steel_registry::instrument::InstrumentRef> = #options;
             if !options.is_empty() { let index = ctx.rng.next_i32_bounded(options.len() as i32) as usize;
                 item.set(steel_registry::data_components::vanilla_components::INSTRUMENT,
                     steel_registry::data_components::InstrumentComponent::new(steel_registry::RegistryHolder::reference(options[index])));

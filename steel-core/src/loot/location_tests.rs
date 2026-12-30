@@ -1,12 +1,17 @@
 use futures::executor::block_on;
 use glam::DVec3;
 
+use steel_registry::blocks::block_state_ext::BlockStateExt as _;
+use steel_registry::blocks::properties::{BlockStateProperties, DoubleBlockHalf};
 use steel_registry::{
     REGISTRY, RegistryEntry, RegistryExt, biome::BiomeRef, item_stack::ItemStack, vanilla_biomes,
+    vanilla_blocks, vanilla_items,
 };
 use steel_utils::{
-    BlockPos, ChunkPos,
+    BlockPos, BlockStateId, ChunkPos,
+    axis::Axis,
     random::{Random, legacy_random::LegacyRandom},
+    types::UpdateFlags,
 };
 
 use super::{vanilla::fixtures, *};
@@ -35,6 +40,16 @@ fn evaluate(
     origin: Option<DVec3>,
     resumable: bool,
 ) -> (OperationResult<Vec<ItemStack>>, i64) {
+    evaluate_with_block(table, world, origin, None, resumable)
+}
+
+fn evaluate_with_block(
+    table: &LootTable,
+    world: Option<&World>,
+    origin: Option<DVec3>,
+    block: Option<BlockStateId>,
+    resumable: bool,
+) -> (OperationResult<Vec<ItemStack>>, i64) {
     let mut tables = LootTableBehaviorRegistry::new();
     fixtures::register(&mut tables);
     let mut random = LegacyRandom::from_seed(17);
@@ -42,6 +57,7 @@ fn evaluate(
     context.tables = Some(&tables);
     context.world = world;
     context.origin = origin;
+    context.block_state = block;
     let result = if resumable {
         block_on(table.get_random_items_async(&mut context))
     } else {
@@ -157,6 +173,128 @@ fn location_checks_require_origin_but_empty_predicates_do_not_require_loaded_chu
         ));
     }
     assert!(!world.chunk_map.has_chunk(ChunkPos::new(0, 0)));
+}
+
+#[test]
+fn location_block_ids_default_to_minecraft_without_aliasing_invalid_or_foreign_ids() {
+    init_globals();
+    let fixture = fresh_test_world("location_block_ids");
+    let world = &fixture.world;
+    let pos = BlockPos::new(8, 64, 8);
+    insert_ready_full_chunk(world, ChunkPos::from_block_pos(pos));
+    assert!(world.set_block(
+        pos,
+        vanilla_blocks::STONE.default_state(),
+        UpdateFlags::UPDATE_KNOWN_SHAPE,
+    ));
+    let origin = Some(pos.get_center());
+
+    for resumable in [false, true] {
+        for table in [
+            &fixtures::LOCATION_BLOCK_BARE,
+            &fixtures::LOCATION_BLOCK_EMPTY_NAMESPACE,
+        ] {
+            let (result, _) = evaluate(table, Some(world), origin, resumable);
+            assert_eq!(result.expect("default namespace").len(), 1);
+        }
+        for table in [
+            &fixtures::LOCATION_BLOCK_FOREIGN,
+            &fixtures::LOCATION_BLOCK_INVALID,
+        ] {
+            let (result, _) = evaluate(table, Some(world), origin, resumable);
+            assert!(matches!(result, Err(OperationError::Unsupported { .. })));
+        }
+    }
+}
+
+#[test]
+fn block_predicates_check_holders_and_properties_on_both_context_and_live_states() {
+    init_globals();
+    let fixture = fresh_test_world("block_predicate_holders");
+    let world = &fixture.world;
+    let pos = BlockPos::new(8, 64, 8);
+    insert_ready_full_chunk(world, ChunkPos::from_block_pos(pos));
+    let oak = vanilla_blocks::OAK_LOG.default_state();
+    let spruce = vanilla_blocks::SPRUCE_LOG.default_state();
+    let stripped = vanilla_blocks::STRIPPED_OAK_LOG.default_state();
+    let horizontal = oak.set_value(&BlockStateProperties::AXIS, Axis::X);
+    let tables = [
+        &fixtures::BLOCK_TAG,
+        &fixtures::BLOCK_LIST,
+        &fixtures::BLOCK_EMPTY_LIST,
+        &fixtures::BLOCK_STATE_ONLY,
+    ];
+
+    // The upright oak matches every nonempty fixture. Vary each source independently.
+    for (state, expected) in [
+        (spruce, [false, true, false, true]),
+        (stripped, [true, false, false, true]),
+        (horizontal, [false; 4]),
+    ] {
+        for (live, context) in [(state, oak), (oak, state)] {
+            assert!(world.set_block(pos, live, UpdateFlags::UPDATE_KNOWN_SHAPE));
+            for (table, matches) in tables.into_iter().zip(expected) {
+                for resumable in [false, true] {
+                    let (items, _) = evaluate_with_block(
+                        table,
+                        Some(world),
+                        Some(pos.get_center()),
+                        Some(context),
+                        resumable,
+                    );
+                    assert_eq!(
+                        !items.expect("block predicates").is_empty(),
+                        matches,
+                        "table={}, live={live:?}, context={context:?}, resumable={resumable}",
+                        table.key
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn tall_grass_location_check_requires_a_matching_upper_half() {
+    init_globals();
+    let fixture = fresh_test_world("tall_grass_location");
+    let world = &fixture.world;
+    let pos = BlockPos::new(8, 64, 8);
+    insert_ready_full_chunk(world, ChunkPos::from_block_pos(pos));
+    let half = &BlockStateProperties::DOUBLE_BLOCK_HALF;
+    let lower = vanilla_blocks::TALL_GRASS.default_state();
+    let upper = lower.set_value(half, DoubleBlockHalf::Upper);
+    let shears = ItemStack::new(&vanilla_items::SHEARS);
+    let table = &vanilla_loot_tables::BLOCKS_TALL_GRASS;
+
+    for (neighbor, expected_count) in [(None, 0), (Some(lower), 0), (Some(upper), 2)] {
+        if let Some(neighbor) = neighbor {
+            assert!(world.set_block(pos.above(), neighbor, UpdateFlags::UPDATE_KNOWN_SHAPE));
+        }
+        for resumable in [false, true] {
+            let mut random = LegacyRandom::from_seed(17);
+            let mut context = LootContext::new(&mut random)
+                .with_world(world)
+                .with_origin(pos.get_center())
+                .with_block_state(lower)
+                .with_tool(&shears);
+            let items = if resumable {
+                block_on(table.get_random_items_async(&mut context))
+            } else {
+                table.get_random_items(&mut context)
+            }
+            .expect("tall grass loot");
+            assert!(
+                items
+                    .iter()
+                    .all(|item| item.is(&vanilla_items::SHORT_GRASS))
+            );
+            assert_eq!(
+                items.iter().map(ItemStack::count).sum::<i32>(),
+                expected_count
+            );
+        }
+    }
 }
 
 #[test]

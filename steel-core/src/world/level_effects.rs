@@ -389,9 +389,7 @@ impl World {
 
     /// Drops the loot for a block using its loot table.
     ///
-    /// This is the no-tool/no-entity overload. Player block breaking uses
-    /// `block_breaking::drop_block_loot` which includes tool context for
-    /// fortune/silk touch.
+    /// This overload uses an empty tool and no breaking entity.
     // TODO: block entity and entity drops
     pub fn drop_resources(self: &Arc<Self>, state: BlockStateId, pos: BlockPos) {
         self.drop_resources_with_entity(state, pos, None);
@@ -403,15 +401,9 @@ impl World {
         pos: BlockPos,
         entity: Option<&dyn Entity>,
     ) {
-        let context = BlockLootContext::new(self, pos).with_entity(entity);
-        for item in context.get_drops(state) {
-            if !item.is_empty() {
-                self.pop_resource(pos, item);
-            }
-        }
-        BLOCK_BEHAVIORS
-            .get_behavior(state.get_block())
-            .spawn_after_break(state, self, pos, &ItemStack::empty(), true);
+        BlockLootContext::new(self, pos)
+            .with_entity(entity)
+            .drop_resources(state);
     }
 
     pub(crate) fn block_drops<'a>(

@@ -336,13 +336,9 @@ pub trait BlockBehavior: Send + Sync {
     )]
     fn attack(&self, state: BlockStateId, world: &Arc<World>, pos: BlockPos, player: &Player) {}
 
-    /// Called after a player destroys this block and drops/effects are processed.
+    /// Generates resources after a player destroys this block.
     ///
-    /// Vanilla parity: `Block.playerDestroy(Level, Player, BlockPos, BlockState, BlockEntity, ItemStack)`.
-    #[expect(
-        unused_variables,
-        reason = "default trait implementation ignores all params"
-    )]
+    /// The tool is the snapshot taken before mining damaged it.
     fn player_destroy(
         &self,
         world: &Arc<World>,
@@ -352,7 +348,8 @@ pub trait BlockBehavior: Send + Sync {
         block_entity: Option<&SharedBlockEntity>,
         tool: &ItemStack,
     ) {
-        // Default: no-op
+        BlockLootContext::for_player_destroy(world, pos, player, block_entity, tool)
+            .drop_resources(state);
     }
 
     /// Called before a player removes this block.

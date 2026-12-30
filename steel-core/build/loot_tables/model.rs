@@ -7,6 +7,8 @@ use serde::{
     de::{self, MapAccess, Visitor},
 };
 
+use steel_utils::Identifier;
+
 pub(super) use super::{conditions::*, entries::*, modifiers::*, numbers::*, predicates::*};
 
 /// A registry reference or an inline definition, retaining inline decoding errors.
@@ -70,11 +72,29 @@ pub enum IntRange {
     Bounds(Bounds<i32>),
 }
 
-#[derive(Deserialize)]
-#[serde(untagged)]
+/// A named tag or an ordered list of direct entries. A single ID is a one-entry list.
 pub enum HolderSet {
-    Single(String),
-    List(Vec<String>),
+    Tag(Identifier),
+    Entries(Vec<Identifier>),
+}
+
+impl<'de> Deserialize<'de> for HolderSet {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Raw {
+            Single(String),
+            List(Vec<Identifier>),
+        }
+
+        match Raw::deserialize(deserializer)? {
+            Raw::Single(key) => match key.strip_prefix('#') {
+                Some(tag) => tag.parse().map(Self::Tag).map_err(de::Error::custom),
+                None => Ok(Self::Entries(vec![key.parse().map_err(de::Error::custom)?])),
+            },
+            Raw::List(entries) => Ok(Self::Entries(entries)),
+        }
+    }
 }
 
 pub type StateProperties = BTreeMap<String, String>;

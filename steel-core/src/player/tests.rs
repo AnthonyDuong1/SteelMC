@@ -14,7 +14,7 @@ use steel_protocol::packets::common::{
 };
 use steel_protocol::packets::game::{EquipmentSlotItem, SPlayerInput, SSetCreativeModeSlot};
 use steel_registry::blocks::block_state_ext::BlockStateExt as _;
-use steel_registry::blocks::properties::{BlockStateProperties, Direction};
+use steel_registry::blocks::properties::{BlockStateProperties, Direction, DoubleBlockHalf};
 use steel_registry::data_component_predicate::DataComponentMatchers;
 use steel_registry::data_components::vanilla_components::{CAN_BREAK, EQUIPPABLE};
 use steel_registry::data_components::{AdventureModePredicate, BlockPredicate};
@@ -64,7 +64,7 @@ use crate::inventory::{
 use crate::permission::{PermissionEntry, PermissionKey, PermissionMetadataSet, PermissionSet};
 use crate::player::game_mode::PlayerGameModeState;
 use crate::test_support::{
-    TestPlayerBuilder, TestWorld, fresh_loaded_test_world, fresh_test_world,
+    TestPlayerBuilder, TestWorld, dropped_items, fresh_loaded_test_world, fresh_test_world,
     fresh_test_world_in_domain, hard_damage_test_world, insert_ready_full_chunk, test_world,
 };
 use crate::world::World;
@@ -1614,6 +1614,76 @@ fn effect_visibility_refresh_preserves_spectator_invisibility() {
     player.living_base.mark_effects_dirty();
     player.living().sync_mob_effect_data();
     assert!(!player.entity_data.is_base_invisible_flag());
+}
+
+#[test]
+fn shearing_either_half_of_tall_grass_drops_two_short_grass() {
+    init_vanilla_registry();
+    init_behaviors();
+
+    for (world_name, half) in [
+        ("shear_lower_tall_grass", DoubleBlockHalf::Lower),
+        ("shear_upper_tall_grass", DoubleBlockHalf::Upper),
+    ] {
+        let world_fixture = fresh_test_world(world_name);
+        let world = &world_fixture.world;
+        let lower_pos = BlockPos::new(8, 64, 8);
+        let upper_pos = lower_pos.above();
+        insert_ready_full_chunk(world, ChunkPos::from_block_pos(lower_pos));
+        assert!(world.set_block(
+            lower_pos.below(),
+            vanilla_blocks::DIRT.default_state(),
+            UpdateFlags::UPDATE_ALL,
+        ));
+        let plant = vanilla_blocks::TALL_GRASS.default_state();
+        let property = &BlockStateProperties::DOUBLE_BLOCK_HALF;
+        assert!(world.set_block(
+            lower_pos,
+            plant.set_value(property, DoubleBlockHalf::Lower),
+            UpdateFlags::UPDATE_CLIENTS,
+        ));
+        assert!(world.set_block(
+            upper_pos,
+            plant.set_value(property, DoubleBlockHalf::Upper),
+            UpdateFlags::UPDATE_CLIENTS,
+        ));
+
+        let player = test_player(Arc::clone(world));
+        player.restore_game_modes(GameType::Survival, None);
+        player
+            .abilities
+            .lock()
+            .update_for_game_mode(GameType::Survival);
+        player.base.set_position_local(lower_pos.get_center());
+        player.inventory.lock().set_item_in_hand(
+            InteractionHand::MainHand,
+            ItemStack::new(&vanilla_items::SHEARS),
+        );
+
+        let pos = match half {
+            DoubleBlockHalf::Lower => lower_pos,
+            DoubleBlockHalf::Upper => upper_pos,
+        };
+        player.block_breaking.lock().handle_block_break_action(
+            &player,
+            world,
+            pos,
+            BlockBreakAction::Start,
+            Direction::Up,
+        );
+
+        assert!(world.get_block_state(lower_pos).is_air());
+        assert!(world.get_block_state(upper_pos).is_air());
+        let drops = dropped_items(world, pos.get_center());
+        assert_eq!(drops.len(), 1);
+        let item = drops[0]
+            .as_ref()
+            .downcast_ref::<ItemEntity>()
+            .expect("expected a short grass item entity")
+            .item();
+        assert!(item.is(&vanilla_items::SHORT_GRASS));
+        assert_eq!(item.count(), 2);
+    }
 }
 
 #[test]

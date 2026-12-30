@@ -2,9 +2,9 @@ use quote::format_ident;
 use serde::Deserialize;
 
 use crate::loot_tables::{
-    Compiler, TokenStream, ident, identifier,
+    Compiler, TokenStream, ident, identifier_tokens,
     model::{CompileModifier, Condition, Holder, HolderSet, yes},
-    quote,
+    quote, vanilla_ident,
 };
 
 const fn default_zoom() -> i8 {
@@ -35,20 +35,15 @@ impl CompileModifier for ExplorationMap {
             "exploration-map tables require resumable code generation"
         );
         let destinations = match &self.destination {
-            HolderSet::Single(key) if key.starts_with('#') => {
-                let tag = identifier(&key[1..]);
+            HolderSet::Tag(key) => {
+                let tag = identifier_tokens(key);
                 quote! { REGISTRY.structures.get_tag(&#tag).ok_or_else(|| crate::loot::OperationError::WorldData(format!("missing exploration-map structure tag {}", #tag)))? }
             }
-            HolderSet::Single(key) => {
-                let key = format_ident!("STRUCTURE_{}", ident(key));
-                quote! { vec![&steel_registry::vanilla_structures::#key] }
-            }
-            HolderSet::List(keys) => {
-                let structures = keys.iter().map(|key| {
-                    let key = format_ident!("STRUCTURE_{}", ident(key));
-                    quote! { &steel_registry::vanilla_structures::#key }
-                });
-                quote! { vec![#(#structures),*] }
+            HolderSet::Entries(keys) => {
+                let structures = keys
+                    .iter()
+                    .map(|key| format_ident!("STRUCTURE_{}", vanilla_ident(key)));
+                quote! { vec![#(&steel_registry::vanilla_structures::#structures),*] }
             }
         };
         let decoration = ident(self.decoration.as_deref().unwrap_or("minecraft:mansion"));

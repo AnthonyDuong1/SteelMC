@@ -20,7 +20,7 @@ use steel_utils::types::UpdateFlags;
 use steel_utils::{BlockPos, BlockStateId};
 
 use crate::behavior::block::{
-    BlockBehavior, EntityFallDamage, EntityFallOnContext, default_can_be_replaced,
+    BlockBehavior, BlockLootContext, EntityFallDamage, EntityFallOnContext, default_can_be_replaced,
 };
 use crate::behavior::context::BlockPlaceContext;
 use crate::block_entity::SharedBlockEntity;
@@ -313,17 +313,14 @@ impl BlockBehavior for TurtleEggBlock {
     fn player_destroy(
         &self,
         world: &Arc<World>,
-        _player: &Player,
+        player: &Player,
         pos: BlockPos,
         state: BlockStateId,
-        _block_entity: Option<&SharedBlockEntity>,
-        _tool: &ItemStack,
+        block_entity: Option<&SharedBlockEntity>,
+        tool: &ItemStack,
     ) {
-        // Vanilla calls super.playerDestroy (loot/stats) and then decreaseEggs so a
-        // cluster is broken one egg at a time. Steel's break pipeline
-        // (game_mode::block_breaking::destroy_block) already removes the block
-        // before invoking player_destroy, exactly like vanilla, so decrease_eggs
-        // re-places the cluster with one fewer egg when more than one remained.
+        BlockLootContext::for_player_destroy(world, pos, player, block_entity, tool)
+            .drop_resources(state);
         Self::decrease_eggs(world, pos, state);
     }
 }

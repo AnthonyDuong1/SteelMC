@@ -5,16 +5,19 @@ use steel_registry::blocks::block_state_ext::BlockStateExt;
 use steel_registry::blocks::properties::{
     BlockStateProperties, BoolProperty, Direction, DoubleBlockHalf, EnumProperty,
 };
-use steel_registry::vanilla_blocks;
+use steel_registry::{item_stack::ItemStack, vanilla_blocks, vanilla_fluids};
 use steel_utils::{BlockPos, BlockStateId, axis::Axis, types::UpdateFlags};
 
 use super::BlockRef;
 use crate::behavior::BlockStateBehaviorExt;
-use crate::behavior::block::BlockBehavior;
+use crate::behavior::block::{BlockBehavior, BlockLootContext};
 use crate::behavior::blocks::vegetation::Vegetation;
 use crate::behavior::blocks::vegetation::vegetation_block::vegetation_can_survive;
 use crate::behavior::context::{BlockPlaceContext, PlacementSource};
+use crate::block_entity::SharedBlockEntity;
+use crate::entity::Entity;
 use crate::fluid::{FluidStateExt as _, get_fluid_state};
+use crate::player::Player;
 use crate::world::{LevelReader, ScheduledTickAccess, World};
 
 /// Behavior for vanilla two-block-tall plants.
@@ -31,6 +34,37 @@ impl DoublePlantBlock {
     #[must_use]
     pub const fn new(block: BlockRef) -> Self {
         Self { block }
+    }
+
+    pub(crate) fn prevent_drop_from_bottom_part(
+        world: &Arc<World>,
+        pos: BlockPos,
+        state: BlockStateId,
+        player: &Player,
+    ) {
+        if state.get_value(HALF) != DoubleBlockHalf::Upper {
+            return;
+        }
+
+        let bottom_pos = pos.below();
+        let bottom_state = world.get_block_state(bottom_pos);
+        if bottom_state.get_block() != state.get_block()
+            || bottom_state.get_value(HALF) != DoubleBlockHalf::Lower
+        {
+            return;
+        }
+
+        let replacement = if bottom_state.get_fluid_state().fluid_id == &vanilla_fluids::WATER {
+            vanilla_blocks::WATER.default_state()
+        } else {
+            vanilla_blocks::AIR.default_state()
+        };
+        world.set_block(
+            bottom_pos,
+            replacement,
+            UpdateFlags::UPDATE_ALL | UpdateFlags::UPDATE_SUPPRESS_DROPS,
+        );
+        world.destroy_block_effect(bottom_pos, u32::from(bottom_state.0), Some(player.id()));
     }
 
     pub(super) fn copy_waterlogged_from(
@@ -107,6 +141,39 @@ impl DoublePlantBlock {
 impl Vegetation for DoublePlantBlock {}
 
 impl BlockBehavior for DoublePlantBlock {
+    fn player_will_destroy(
+        &self,
+        state: BlockStateId,
+        world: &Arc<World>,
+        pos: BlockPos,
+        player: &Player,
+    ) -> BlockStateId {
+        if player.prevents_block_drops() {
+            Self::prevent_drop_from_bottom_part(world, pos, state, player);
+        } else {
+            let tool = {
+                let inventory = player.inventory.lock();
+                let main_hand = inventory.get_selected_item();
+                main_hand.copy_with_count(main_hand.count())
+            };
+            BlockLootContext::for_player_destroy(world, pos, player, None, &tool)
+                .drop_resources(state);
+        }
+        state
+    }
+
+    fn player_destroy(
+        &self,
+        _world: &Arc<World>,
+        _player: &Player,
+        _pos: BlockPos,
+        _state: BlockStateId,
+        _block_entity: Option<&SharedBlockEntity>,
+        _tool: &ItemStack,
+    ) {
+        // The plant's loot was evaluated before the neighbor updates.
+    }
+
     fn update_shape(
         &self,
         state: BlockStateId,

@@ -11,6 +11,8 @@ use proc_macro2::{Ident, Span, TokenStream};
 use quote::{format_ident, quote};
 use serde::de::DeserializeOwned;
 
+use steel_utils::Identifier;
+
 use crate::DATAPACK_ROOT;
 use model::LootTable;
 
@@ -245,7 +247,24 @@ fn ident(key: &str) -> Ident {
     )
 }
 
+fn try_vanilla_ident(key: &Identifier) -> Option<Ident> {
+    (key.namespace == Identifier::VANILLA_NAMESPACE && !key.path.is_empty())
+        .then(|| ident(&key.path))
+}
+
+fn vanilla_ident(key: &Identifier) -> Ident {
+    try_vanilla_ident(key).unwrap_or_else(|| panic!("Expected a vanilla registry entry, got {key}"))
+}
+
 fn identifier(key: &str) -> TokenStream {
-    let (namespace, path) = key.split_once(':').unwrap_or(("minecraft", key));
+    let key = key
+        .parse()
+        .unwrap_or_else(|error| panic!("Invalid identifier {key}: {error}"));
+    identifier_tokens(&key)
+}
+
+fn identifier_tokens(key: &Identifier) -> TokenStream {
+    let namespace = key.namespace.as_ref();
+    let path = key.path.as_ref();
     quote! { steel_utils::Identifier::new_static(#namespace, #path) }
 }

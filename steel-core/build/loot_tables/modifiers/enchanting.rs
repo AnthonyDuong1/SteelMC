@@ -1,27 +1,22 @@
 use serde::Deserialize;
 
 use crate::loot_tables::{
-    Compiler, TokenStream, ident,
+    Compiler, TokenStream,
     model::{CompileModifier, Condition, ContextIntProvider, Holder, HolderSet, yes},
-    quote,
+    quote, vanilla_ident,
 };
 
 fn enchantment_options(options: Option<&HolderSet>) -> TokenStream {
     match options {
         None => quote! { REGISTRY.enchantments.iter().map(|(_, enchantment)| enchantment) },
-        Some(HolderSet::Single(key)) => {
-            if let Some(tag) = key.strip_prefix('#') {
-                let tag = ident(tag);
-                quote! {
-                    REGISTRY.enchantments.iter_tag(steel_registry::vanilla_enchantment_tags::EnchantmentTag::#tag)
-                }
-            } else {
-                let enchantment = ident(key);
-                quote! { std::iter::once(&steel_registry::vanilla_enchantments::#enchantment) }
+        Some(HolderSet::Tag(key)) => {
+            let tag = vanilla_ident(key);
+            quote! {
+                REGISTRY.enchantments.iter_tag(steel_registry::vanilla_enchantment_tags::EnchantmentTag::#tag)
             }
         }
-        Some(HolderSet::List(keys)) => {
-            let enchantments = keys.iter().map(|key| ident(key));
+        Some(HolderSet::Entries(keys)) => {
+            let enchantments = keys.iter().map(vanilla_ident);
             quote! { [#(&steel_registry::vanilla_enchantments::#enchantments),*].into_iter() }
         }
     }

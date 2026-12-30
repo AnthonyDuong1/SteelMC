@@ -10,6 +10,8 @@ use super::{BlockRef, DoublePlantBlock};
 use crate::behavior::block::BlockBehavior;
 use crate::behavior::blocks::vegetation::bonemealable::Bonemealable;
 use crate::behavior::context::{BlockPlaceContext, PlacementSource};
+use crate::block_entity::SharedBlockEntity;
+use crate::player::Player;
 use crate::world::{LevelReader, ScheduledTickAccess, World};
 
 /// Behavior for two-block-tall flowers.
@@ -29,6 +31,29 @@ impl TallFlowerBlock {
 }
 
 impl BlockBehavior for TallFlowerBlock {
+    fn player_will_destroy(
+        &self,
+        state: BlockStateId,
+        world: &Arc<World>,
+        pos: BlockPos,
+        player: &Player,
+    ) -> BlockStateId {
+        self.base.player_will_destroy(state, world, pos, player)
+    }
+
+    fn player_destroy(
+        &self,
+        world: &Arc<World>,
+        player: &Player,
+        pos: BlockPos,
+        state: BlockStateId,
+        block_entity: Option<&SharedBlockEntity>,
+        tool: &ItemStack,
+    ) {
+        self.base
+            .player_destroy(world, player, pos, state, block_entity, tool);
+    }
+
     fn update_shape(
         &self,
         state: BlockStateId,

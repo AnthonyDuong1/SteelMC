@@ -11,8 +11,7 @@ use steel_registry::blocks::block_state_ext::BlockStateExt;
 use steel_registry::equipment::EquipmentSlot;
 use steel_registry::stat::vanilla_stat_types;
 use steel_registry::{
-    REGISTRY, blocks::properties::Direction, item_stack::ItemStack, level_events, vanilla_blocks,
-    vanilla_game_events,
+    REGISTRY, blocks::properties::Direction, level_events, vanilla_blocks, vanilla_game_events,
 };
 use steel_registry::{vanilla_attributes, vanilla_mob_effects};
 use steel_utils::{
@@ -21,8 +20,7 @@ use steel_utils::{
 };
 
 use super::adventure_mode;
-use crate::behavior::{BLOCK_BEHAVIORS, BlockLootContext, ITEM_BEHAVIORS};
-use crate::block_entity::BlockEntity;
+use crate::behavior::{BLOCK_BEHAVIORS, ITEM_BEHAVIORS};
 use crate::entity::prelude::*;
 use crate::entity::{ActiveMobEffect, Entity};
 use crate::fluid::fluid_state_to_block;
@@ -502,14 +500,6 @@ impl BlockBreakingManager {
             player.award_stat(&vanilla_stat_types::BLOCK_MINED, state.get_block());
             player.cause_food_exhaustion(food_constants::EXHAUSTION_MINE);
 
-            drop_block_loot(
-                player,
-                world,
-                pos,
-                adjusted_state,
-                &destroyed_with,
-                block_entity.as_deref(),
-            );
             behavior.player_destroy(
                 world,
                 player,
@@ -604,38 +594,4 @@ fn get_destroy_progress(player: &Player, block_state: BlockStateId) -> f32 {
     };
 
     speed / destroy_time / divisor
-}
-
-/// Drops loot for a destroyed block using its loot table.
-fn drop_block_loot(
-    player: &Player,
-    world: &Arc<World>,
-    pos: BlockPos,
-    state: BlockStateId,
-    tool: &ItemStack,
-    block_entity: Option<&dyn BlockEntity>,
-) {
-    let luck = player
-        .living()
-        .attributes()
-        .lock()
-        .get_value(vanilla_attributes::LUCK)
-        .unwrap_or(0.0) as f32;
-
-    let drops = BlockLootContext::new(world, pos)
-        .with_luck(luck)
-        .with_tool(tool)
-        .with_block_entity(block_entity)
-        .get_drops(state);
-
-    // Spawn each dropped item using the player's world reference (Arc<World>)
-    for item in drops {
-        if !item.is_empty() {
-            player.get_world().pop_resource(pos, item);
-        }
-    }
-
-    BLOCK_BEHAVIORS
-        .get_behavior(state.get_block())
-        .spawn_after_break(state, world, pos, tool, true);
 }
